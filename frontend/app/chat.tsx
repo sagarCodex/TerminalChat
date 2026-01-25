@@ -11,10 +11,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useAuth } from './context/AuthContext';
-import { useSocket } from './context/SocketContext';
+import { useAuth } from '../src/context/AuthContext';
+import { useSocket } from '../src/context/SocketContext';
 import { Ionicons } from '@expo/vector-icons';
-import { encryptMessage, decryptMessage } from './utils/crypto';
+import { encryptMessage, decryptMessage } from '../src/utils/crypto';
 
 export default function ChatScreen() {
   const { userId, username } = useLocalSearchParams();
