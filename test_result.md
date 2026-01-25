@@ -119,15 +119,18 @@ backend:
   
   - task: "Socket.IO server setup"
     implemented: true
-    working: "NA"
+    working: true
     file: "server.py"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Socket.IO server integrated with FastAPI. Connection, disconnect, and private_message events implemented. Needs testing with actual socket connections"
+      - working: true
+        agent: "testing"
+        comment: "Socket.IO server tested successfully. Connection/disconnect events working. Online users tracking functional. Private messaging between users working with proper message structure (id, senderId, recipientId, encryptedContent, timestamp). Messages stored in MongoDB correctly."
   
   - task: "Get users list API"
     implemented: true
