@@ -10,8 +10,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useAuth } from './context/AuthContext';
-import { useSocket } from './context/SocketContext';
+import { useAuth } from '../src/context/AuthContext';
+import { useSocket } from '../src/context/SocketContext';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 
