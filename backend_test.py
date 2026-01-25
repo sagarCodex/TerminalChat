@@ -24,7 +24,8 @@ def get_backend_url():
     except:
         return "http://localhost:8001"  # fallback
 
-BASE_URL = get_backend_url()
+# For Socket.IO, we need to use the local backend URL since we're testing from inside the container
+BASE_URL = "http://localhost:8001"
 API_URL = f"{BASE_URL}/api"
 
 print(f"Testing backend at: {BASE_URL}")
