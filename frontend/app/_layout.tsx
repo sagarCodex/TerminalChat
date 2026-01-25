@@ -2,8 +2,8 @@ import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { SocketProvider } from './context/SocketContext';
-import { AuthProvider } from './context/AuthContext';
+import { SocketProvider } from '../src/context/SocketContext';
+import { AuthProvider } from '../src/context/AuthContext';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 
