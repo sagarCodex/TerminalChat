@@ -231,9 +231,9 @@ metadata:
 
 test_plan:
   current_focus:
-    - "User registration flow (frontend + backend)"
-    - "Socket.IO connection between frontend and backend"
-    - "Send/receive messages with encryption"
+    - "Frontend-backend integration testing"
+    - "End-to-end user flow testing"
+    - "Authentication context and key generation"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
