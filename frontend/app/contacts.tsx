@@ -1,0 +1,249 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  RefreshControl,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useAuth } from './context/AuthContext';
+import { useSocket } from './context/SocketContext';
+import { Ionicons } from '@expo/vector-icons';
+import axios from 'axios';
+
+const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+
+export default function ContactsScreen() {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const { user, logout } = useAuth();
+  const { onlineUsers } = useSocket();
+  const router = useRouter();
+
+  const fetchUsers = async () => {
+    try {
+      const response = await axios.get(`${EXPO_PUBLIC_BACKEND_URL}/api/users`);
+      // Filter out current user
+      const filteredUsers = response.data.filter((u: any) => u._id !== user?.userId);
+      setUsers(filteredUsers);
+    } catch (error) {
+      console.error('Failed to fetch users:', error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchUsers();
+    }
+  }, [user]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    fetchUsers();
+  };
+
+  const handleUserSelect = (selectedUser: any) => {
+    router.push({
+      pathname: '/chat',
+      params: {
+        userId: selectedUser._id,
+        username: selectedUser.username,
+      },
+    });
+  };
+
+  const handleLogout = () => {
+    logout();
+    router.replace('/');
+  };
+
+  const renderUser = ({ item }: any) => {
+    const isOnline = onlineUsers.includes(item._id);
+
+    return (
+      <TouchableOpacity style={styles.userItem} onPress={() => handleUserSelect(item)}>
+        <View style={styles.userInfo}>
+          <View style={[styles.statusDot, { backgroundColor: isOnline ? '#00FF00' : '#666666' }]} />
+          <Text style={styles.username}>{item.username}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color="#00FF00" />
+      </TouchableOpacity>
+    );
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#00FF00" />
+          <Text style={styles.loadingText}>Loading contacts...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.headerTitle}>TERMINAL CHAT</Text>
+          <Text style={styles.headerSubtitle}>
+            {user?.username}@terminal ~ online: {onlineUsers.length}
+          </Text>
+        </View>
+        <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
+          <Ionicons name="log-out-outline" size={24} color="#FF5F56" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Contacts List */}
+      <View style={styles.content}>
+        <Text style={styles.sectionTitle}>
+          <Text style={styles.prompt}>system@terminal:~$ </Text>
+          ls /users/online
+        </Text>
+
+        <FlatList
+          data={users}
+          renderItem={renderUser}
+          keyExtractor={(item) => item._id}
+          contentContainerStyle={styles.listContainer}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor="#00FF00"
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyText}>No other users found</Text>
+              <Text style={styles.emptySubtext}>Pull down to refresh</Text>
+            </View>
+          }
+        />
+      </View>
+
+      {/* Footer */}
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>Tap user to start encrypted chat</Text>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  loadingText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 14,
+    color: '#00FF00',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#00FF00',
+  },
+  headerTitle: {
+    fontFamily: 'SpaceMono',
+    fontSize: 16,
+    color: '#00FF00',
+    fontWeight: 'bold',
+  },
+  headerSubtitle: {
+    fontFamily: 'SpaceMono',
+    fontSize: 11,
+    color: '#FFFFFF',
+    marginTop: 4,
+  },
+  logoutButton: {
+    padding: 8,
+  },
+  content: {
+    flex: 1,
+    padding: 16,
+  },
+  sectionTitle: {
+    fontFamily: 'SpaceMono',
+    fontSize: 13,
+    color: '#FFFFFF',
+    marginBottom: 16,
+  },
+  prompt: {
+    color: '#00FF00',
+  },
+  listContainer: {
+    gap: 8,
+  },
+  userItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#00FF00',
+    padding: 16,
+    backgroundColor: '#001100',
+  },
+  userInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  username: {
+    fontFamily: 'SpaceMono',
+    fontSize: 14,
+    color: '#00FF00',
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: 48,
+    gap: 8,
+  },
+  emptyText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 14,
+    color: '#666666',
+  },
+  emptySubtext: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#444444',
+  },
+  footer: {
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#00FF00',
+  },
+  footerText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 11,
+    color: '#666666',
+    textAlign: 'center',
+  },
+});
