@@ -1,15 +1,15 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
-import uuid
+from pydantic import BaseModel
+from typing import List, Optional
 from datetime import datetime
-
+from bson import ObjectId
+import socketio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,41 +19,252 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
+# Socket.IO setup
+sio = socketio.AsyncServer(
+    async_mode='asgi',
+    cors_allowed_origins='*',
+    logger=True,
+    engineio_logger=True
+)
+
+# Create the main app
 app = FastAPI()
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Pydantic Models
+class UserRegister(BaseModel):
+    username: str
+    publicKey: str
+    signingKey: str
 
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+class UserResponse(BaseModel):
+    userId: str
+    username: str
+    createdAt: datetime
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class PublicKeyResponse(BaseModel):
+    publicKey: str
+    signingKey: str
 
-# Add your routes to the router instead of directly to app
+class MessageSend(BaseModel):
+    recipientId: str
+    encryptedContent: str
+    ephemeralPublicKey: str
+
+# Store online users
+online_users = {}
+
+# Socket.IO events
+@sio.event
+async def connect(sid, environ, auth):
+    """Handle socket connection"""
+    try:
+        user_id = auth.get('userId')
+        username = auth.get('username')
+        
+        if not user_id:
+            await sio.disconnect(sid)
+            return False
+        
+        # Store user session
+        online_users[sid] = {'userId': user_id, 'username': username}
+        
+        # Get all online user IDs
+        online_user_ids = [user['userId'] for user in online_users.values()]
+        
+        # Broadcast updated online users list
+        await sio.emit('online_users', online_user_ids)
+        
+        logging.info(f"User {username} ({user_id}) connected. Online: {len(online_users)}")
+        return True
+    except Exception as e:
+        logging.error(f"Connection error: {e}")
+        return False
+
+@sio.event
+async def disconnect(sid):
+    """Handle socket disconnection"""
+    try:
+        user_info = online_users.pop(sid, None)
+        if user_info:
+            # Get all online user IDs
+            online_user_ids = [user['userId'] for user in online_users.values()]
+            
+            # Broadcast updated online users list
+            await sio.emit('online_users', online_user_ids)
+            
+            logging.info(f"User {user_info['username']} disconnected. Online: {len(online_users)}")
+    except Exception as e:
+        logging.error(f"Disconnect error: {e}")
+
+@sio.event
+async def private_message(sid, data):
+    """Handle private message"""
+    try:
+        sender_info = online_users.get(sid)
+        if not sender_info:
+            return
+        
+        recipient_id = data.get('recipientId')
+        encrypted_content = data.get('encryptedContent')
+        ephemeral_public_key = data.get('ephemeralPublicKey')
+        
+        # Find recipient's socket ID
+        recipient_sid = None
+        for sock_id, user_info in online_users.items():
+            if user_info['userId'] == recipient_id:
+                recipient_sid = sock_id
+                break
+        
+        # Prepare message
+        message_data = {
+            'id': str(ObjectId()),
+            'senderId': sender_info['userId'],
+            'recipientId': recipient_id,
+            'encryptedContent': encrypted_content,
+            'ephemeralPublicKey': ephemeral_public_key,
+            'timestamp': datetime.now().timestamp() * 1000,
+            'encrypted': True
+        }
+        
+        # Store message in database
+        await db.messages.insert_one({
+            **message_data,
+            'delivered': recipient_sid is not None,
+            'createdAt': datetime.now()
+        })
+        
+        # Send to recipient if online
+        if recipient_sid:
+            await sio.emit('private_message', message_data, room=recipient_sid)
+            logging.info(f"Message delivered to {recipient_id}")
+        else:
+            logging.info(f"Message stored for offline user {recipient_id}")
+        
+        # Send confirmation back to sender
+        await sio.emit('message_sent', {'id': message_data['id']}, room=sid)
+        
+    except Exception as e:
+        logging.error(f"Message error: {e}")
+        await sio.emit('message_error', {'error': str(e)}, room=sid)
+
+# REST API Routes
+@api_router.post("/auth/register", response_model=UserResponse)
+async def register_user(user_data: UserRegister):
+    """Register or login user"""
+    try:
+        # Check if user exists
+        existing_user = await db.users.find_one({'username': user_data.username})
+        
+        if existing_user:
+            # Update public keys
+            await db.users.update_one(
+                {'_id': existing_user['_id']},
+                {
+                    '$set': {
+                        'publicKey': user_data.publicKey,
+                        'signingKey': user_data.signingKey,
+                        'lastSeen': datetime.now()
+                    }
+                }
+            )
+            return UserResponse(
+                userId=str(existing_user['_id']),
+                username=existing_user['username'],
+                createdAt=existing_user['createdAt']
+            )
+        else:
+            # Create new user
+            user_doc = {
+                'username': user_data.username,
+                'publicKey': user_data.publicKey,
+                'signingKey': user_data.signingKey,
+                'createdAt': datetime.now(),
+                'lastSeen': datetime.now()
+            }
+            result = await db.users.insert_one(user_doc)
+            
+            return UserResponse(
+                userId=str(result.inserted_id),
+                username=user_data.username,
+                createdAt=user_doc['createdAt']
+            )
+    except Exception as e:
+        logging.error(f"Registration error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/users", response_model=List[dict])
+async def get_users():
+    """Get all users"""
+    try:
+        users = await db.users.find().to_list(1000)
+        return [
+            {
+                '_id': str(user['_id']),
+                'username': user['username'],
+                'lastSeen': user.get('lastSeen', user['createdAt'])
+            }
+            for user in users
+        ]
+    except Exception as e:
+        logging.error(f"Get users error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/users/{user_id}/public-key", response_model=PublicKeyResponse)
+async def get_public_key(user_id: str):
+    """Get user's public key"""
+    try:
+        user = await db.users.find_one({'_id': ObjectId(user_id)})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        return PublicKeyResponse(
+            publicKey=user['publicKey'],
+            signingKey=user['signingKey']
+        )
+    except Exception as e:
+        logging.error(f"Get public key error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/messages/{user_id}", response_model=List[dict])
+async def get_messages(user_id: str, other_user_id: str):
+    """Get messages between two users"""
+    try:
+        messages = await db.messages.find({
+            '$or': [
+                {'senderId': user_id, 'recipientId': other_user_id},
+                {'senderId': other_user_id, 'recipientId': user_id}
+            ]
+        }).sort('timestamp', 1).to_list(1000)
+        
+        return [
+            {
+                'id': msg.get('id', str(msg['_id'])),
+                'senderId': msg['senderId'],
+                'recipientId': msg['recipientId'],
+                'encryptedContent': msg['encryptedContent'],
+                'ephemeralPublicKey': msg['ephemeralPublicKey'],
+                'timestamp': msg['timestamp'],
+                'delivered': msg.get('delivered', False)
+            }
+            for msg in messages
+        ]
+    except Exception as e:
+        logging.error(f"Get messages error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Health check
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+    return {"message": "TerminalChat API", "online_users": len(online_users)}
 
 # Include the router in the main app
 app.include_router(api_router)
+
+# Mount Socket.IO
+socket_app = socketio.ASGIApp(sio, other_asgi_app=app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -73,3 +284,6 @@ logger = logging.getLogger(__name__)
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
+
+# Export socket_app for uvicorn
+app_for_server = socket_app
