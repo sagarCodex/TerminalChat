@@ -134,15 +134,18 @@ backend:
   
   - task: "Get users list API"
     implemented: true
-    working: "NA"
+    working: true
     file: "server.py"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "GET /api/users endpoint implemented. Returns all users with _id, username, lastSeen. Needs testing"
+      - working: true
+        agent: "testing"
+        comment: "GET /api/users endpoint tested successfully. Returns proper JSON array with user objects containing _id, username, and lastSeen fields. Currently returns 4 users including test users."
   
   - task: "Get public key API"
     implemented: true
