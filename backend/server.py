@@ -286,4 +286,6 @@ async def shutdown_db_client():
     client.close()
 
 # Export socket_app for uvicorn
-app_for_server = socket_app
+# For supervisord compatibility, keep app as the main export
+# but mount socket.io on it
+app = socket_app
