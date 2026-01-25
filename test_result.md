@@ -149,15 +149,18 @@ backend:
   
   - task: "Get public key API"
     implemented: true
-    working: "NA"
+    working: true
     file: "server.py"
     stuck_count: 0
     priority: "medium"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "GET /api/users/{user_id}/public-key endpoint for key exchange. Needs testing"
+      - working: true
+        agent: "testing"
+        comment: "GET /api/users/{user_id}/public-key endpoint tested successfully. Returns proper JSON with publicKey and signingKey fields. Handles valid user IDs correctly."
 
 frontend:
   - task: "Terminal-themed login screen"
