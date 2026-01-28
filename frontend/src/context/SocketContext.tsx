@@ -31,11 +31,16 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     // Initialize socket connection
-    const socketUrl = EXPO_PUBLIC_BACKEND_URL?.replace('/api', '') || 'http://localhost:8001';
+    // For mobile: Use the preview URL, backend is accessible via /api path with Kubernetes routing
+    const socketUrl = EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
+    console.log('Connecting to Socket.IO at:', socketUrl);
+    
     const newSocket = io(socketUrl, {
-      transports: ['websocket'],
+      path: '/socket.io/',
+      transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 5,
+      reconnectionDelay: 1000,
       auth: {
         userId: user.userId,
         username: user.username,
