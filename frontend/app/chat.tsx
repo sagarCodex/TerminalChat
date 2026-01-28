@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
-import { useSocket } from '../src/context/SocketContext';
+// import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
 import { Ionicons } from '@expo/vector-icons';
 import { encryptMessage, decryptMessage } from '../src/utils/crypto';
 
@@ -22,7 +22,8 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<any[]>([]);
   const [cursorVisible, setCursorVisible] = useState(true);
   const { user } = useAuth();
-  const { socket, sendMessage: socketSendMessage } = useSocket();
+  // const { socket, sendMessage: socketSendMessage } = useSocket(); // Temporarily disabled
+  const socket = null; // Temporary placeholder
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
 
