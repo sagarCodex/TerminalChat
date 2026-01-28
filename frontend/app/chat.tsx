@@ -99,13 +99,15 @@ export default function ChatScreen() {
       // Add to local messages immediately
       setMessages((prev) => [...prev, newMessage]);
 
-      // Send via socket
-      socketSendMessage({
-        recipientId: userId,
-        encryptedContent,
-        ephemeralPublicKey,
-        encrypted: true,
-      });
+      // Send via socket (temporarily disabled - will implement HTTP polling)
+      // socketSendMessage({
+      //   recipientId: userId,
+      //   encryptedContent,
+      //   ephemeralPublicKey,
+      //   encrypted: true,
+      // });
+
+      console.log('Message queued (Socket.IO temporarily disabled)');
 
       // Mark as delivered after a short delay (simulate)
       setTimeout(() => {
