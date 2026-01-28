@@ -61,9 +61,13 @@ export default function ContactsScreen() {
     });
   };
 
-  const handleLogout = () => {
-    logout();
-    router.replace('/');
+  const handleLogout = async () => {
+    try {
+      await logout();
+      router.replace('/');
+    } catch (error) {
+      console.error('Logout error:', error);
+    }
   };
 
   const renderUser = ({ item }: any) => {
