@@ -30,51 +30,73 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    // Initialize socket connection
-    // For mobile: Use the preview URL, backend is accessible via /api path with Kubernetes routing
-    const socketUrl = EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
-    console.log('Connecting to Socket.IO at:', socketUrl);
-    
-    const newSocket = io(socketUrl, {
-      path: '/socket.io/',
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-      auth: {
-        userId: user.userId,
-        username: user.username,
-      },
-    });
-
-    newSocket.on('connect', () => {
-      console.log('Socket connected');
-      setConnected(true);
-    });
-
-    newSocket.on('disconnect', () => {
-      console.log('Socket disconnected');
-      setConnected(false);
-    });
-
-    newSocket.on('online_users', (users: string[]) => {
-      console.log('Online users:', users);
-      setOnlineUsers(users);
-    });
-
-    newSocket.on('connect_error', (error) => {
-      console.error('Socket connection error:', error);
-      // Don't block app loading on socket errors
-      // App can still function in offline/degraded mode
-      setConnected(false);
-    });
-
-    setSocket(newSocket);
+    // Initialize socket connection with error handling
+    try {
+      initializeSocket();
+    } catch (error) {
+      console.error('Failed to initialize socket:', error);
+      // App continues without socket
+    }
 
     return () => {
-      newSocket.disconnect();
+      if (socket) {
+        socket.disconnect();
+      }
     };
   }, [user]);
+
+  const initializeSocket = () => {
+    if (!user) return;
+
+    try {
+      const socketUrl = EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
+      console.log('Attempting socket connection to:', socketUrl);
+      
+      const newSocket = io(socketUrl, {
+        path: '/socket.io/',
+        transports: ['websocket', 'polling'],
+        reconnection: true,
+        reconnectionAttempts: 3,
+        reconnectionDelay: 2000,
+        timeout: 10000,
+        auth: {
+          userId: user.userId,
+          username: user.username,
+        },
+      });
+
+      newSocket.on('connect', () => {
+        console.log('Socket connected');
+        setConnected(true);
+      });
+
+      newSocket.on('disconnect', () => {
+        console.log('Socket disconnected');
+        setConnected(false);
+      });
+
+      newSocket.on('online_users', (users: string[]) => {
+        console.log('Online users:', users);
+        setOnlineUsers(users);
+      });
+
+      newSocket.on('connect_error', (error) => {
+        console.warn('Socket connection failed - app will work in offline mode');
+        // Don't block app loading
+        setConnected(false);
+      });
+
+      newSocket.on('error', (error) => {
+        console.warn('Socket error:', error);
+      });
+
+      setSocket(newSocket);
+    } catch (error) {
+      console.error('Socket initialization error:', error);
+      // App continues without socket
+      setConnected(false);
+    }
+  };
 
   const sendMessage = (data: any) => {
     if (socket && connected) {
