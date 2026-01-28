@@ -11,7 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
-import { useSocket } from '../src/context/SocketContext';
+// import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 
@@ -22,7 +22,8 @@ export default function ContactsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const { user, logout } = useAuth();
-  const { onlineUsers } = useSocket();
+  // const { onlineUsers } = useSocket(); // Temporarily disabled
+  const onlineUsers: string[] = []; // Temporary placeholder
   const router = useRouter();
 
   const fetchUsers = async () => {
