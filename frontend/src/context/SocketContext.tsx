@@ -64,6 +64,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     newSocket.on('connect_error', (error) => {
       console.error('Socket connection error:', error);
+      // Don't block app loading on socket errors
+      // App can still function in offline/degraded mode
+      setConnected(false);
     });
 
     setSocket(newSocket);
