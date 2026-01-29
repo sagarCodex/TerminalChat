@@ -300,6 +300,31 @@ async def get_messages(user_id: str, other_user_id: str):
 async def root():
     return {"message": "TerminalChat API", "online_users": len(online_users)}
 
+@api_router.post("/auth/migrate-user")
+async def migrate_old_user(username: str, password: str):
+    """Add password to existing user without passwordHash"""
+    try:
+        user = await db.users.find_one({'username': username})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        if 'passwordHash' in user:
+            raise HTTPException(status_code=400, detail="User already has a password")
+        
+        # Hash and add password
+        password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
+        await db.users.update_one(
+            {'_id': user['_id']},
+            {'$set': {'passwordHash': password_hash.decode('utf-8')}}
+        )
+        
+        return {"message": "Password added successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Migration error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router in the main app
 app.include_router(api_router)
 
