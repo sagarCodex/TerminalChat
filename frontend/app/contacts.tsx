@@ -9,7 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
 // import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +25,11 @@ export default function ContactsScreen() {
   // const { onlineUsers } = useSocket(); // Temporarily disabled
   const onlineUsers: string[] = []; // Temporary placeholder
   const router = useRouter();
+  const params = useLocalSearchParams();
+  
+  // Check if we're in share mode
+  const shareMode = params.shareMode === 'true';
+  const chatUserId = params.chatUserId as string;
 
   const fetchUsers = async () => {
     try {
