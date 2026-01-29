@@ -37,7 +37,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(JSON.parse(userData));
       }
     } catch (error) {
-      console.error('Failed to load user:', error);
+      // Failed to load user - continue with null user
     } finally {
       setLoading(false);
     }
