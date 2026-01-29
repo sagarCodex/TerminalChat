@@ -43,7 +43,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const login = async (username: string) => {
+  const login = async (username: string, password: string, isRegister: boolean = false) => {
     try {
       // Generate keypair if not exists
       let keys = await AsyncStorage.getItem('keys');
@@ -55,12 +55,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const parsedKeys = JSON.parse(keys);
 
-      // Register/login with backend
-      const response = await axios.post(`${EXPO_PUBLIC_BACKEND_URL}/api/auth/register`, {
-        username,
-        publicKey: parsedKeys.publicKey,
-        signingKey: parsedKeys.signingPublicKey,
-      });
+      // Choose endpoint based on mode
+      const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
+      const payload = isRegister 
+        ? {
+            username,
+            password,
+            publicKey: parsedKeys.publicKey,
+            signingKey: parsedKeys.signingPublicKey,
+          }
+        : {
+            username,
+            password,
+          };
+
+      const response = await axios.post(`${EXPO_PUBLIC_BACKEND_URL}${endpoint}`, payload);
 
       const userData: User = {
         userId: response.data.userId,
@@ -73,7 +82,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(userData);
     } catch (error: any) {
       console.error('Login failed:', error);
-      throw new Error(error.response?.data?.detail || 'Login failed');
+      if (error.response?.status === 401) {
+        throw new Error('Invalid username or password');
+      } else if (error.response?.status === 400) {
+        throw new Error('Username already exists');
+      }
+      throw new Error(error.response?.data?.detail || 'Authentication failed');
     }
   };
 
