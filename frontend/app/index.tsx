@@ -89,15 +89,11 @@ export default function LoginScreen() {
           <View style={styles.terminalSection}>
             <Text style={styles.systemText}>
               <Text style={styles.prompt}>system@terminal:~$ </Text>
-              Welcome to TerminalChat
+              {isRegisterMode ? 'Create new account' : 'Login to TerminalChat'}
             </Text>
             <Text style={styles.systemText}>
               <Text style={styles.prompt}>system@terminal:~$ </Text>
-              Enter your username to continue
-            </Text>
-            <Text style={styles.systemText}>
-              <Text style={styles.prompt}>system@terminal:~$ </Text>
-              E2E encrypted • No backdoors
+              E2E encrypted • Password protected
             </Text>
           </View>
 
@@ -113,35 +109,64 @@ export default function LoginScreen() {
                 placeholderTextColor="#006400"
                 autoCapitalize="none"
                 autoCorrect={false}
+                editable={!loading}
+              />
+            </View>
+            <View style={[styles.inputRow, { marginTop: 12 }]}>
+              <Text style={styles.inputPrompt}>password@terminal:~$ </Text>
+              <TextInput
+                style={styles.input}
+                value={password}
+                onChangeText={setPassword}
+                placeholder="enter_password"
+                placeholderTextColor="#006400"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
                 onSubmitEditing={handleLogin}
                 editable={!loading}
               />
-              {!loading && (
+              {!loading && !password && (
                 <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>▊</Text>
               )}
             </View>
           </View>
 
-          {/* Login Button */}
+          {/* Login/Register Button */}
           <TouchableOpacity
             style={[styles.button, loading && styles.buttonDisabled]}
             onPress={handleLogin}
-            disabled={loading || !username.trim()}
+            disabled={loading || !username.trim() || !password.trim()}
           >
             {loading ? (
               <ActivityIndicator color="#00FF00" />
             ) : (
               <>
                 <Ionicons name="log-in-outline" size={20} color="#00FF00" />
-                <Text style={styles.buttonText}> [CONNECT]</Text>
+                <Text style={styles.buttonText}> [{isRegisterMode ? 'REGISTER' : 'LOGIN'}]</Text>
               </>
             )}
           </TouchableOpacity>
 
+          {/* Toggle Mode Link */}
+          <TouchableOpacity 
+            style={styles.toggleButton}
+            onPress={() => setIsRegisterMode(!isRegisterMode)}
+            disabled={loading}
+          >
+            <Text style={styles.toggleText}>
+              {isRegisterMode 
+                ? '> Already have an account? Login' 
+                : '> New user? Create account'}
+            </Text>
+          </TouchableOpacity>
+
           {/* Footer */}
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Press ENTER or tap [CONNECT] to login</Text>
-            <Text style={styles.footerText}>No password required • IRC-style authentication</Text>
+            <Text style={styles.footerText}>
+              {isRegisterMode ? 'Create account with username + password' : 'Enter your credentials to login'}
+            </Text>
+            <Text style={styles.footerText}>Passwords are securely hashed with bcrypt</Text>
           </View>
         </View>
       </KeyboardAvoidingView>
