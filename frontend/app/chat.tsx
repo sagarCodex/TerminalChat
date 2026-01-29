@@ -163,10 +163,14 @@ export default function ChatScreen() {
           });
 
       if (!result.canceled && result.assets[0].base64) {
-        await handleSend('image', {
-          text: '📷 Image',
-          imageBase64: result.assets[0].base64,
-          imageUri: result.assets[0].uri,
+        // Set as pending attachment instead of auto-sending
+        setPendingAttachment({
+          type: 'image',
+          data: {
+            text: '📷 Image',
+            imageBase64: result.assets[0].base64,
+            imageUri: result.assets[0].uri,
+          },
         });
       }
     } catch (error) {
@@ -186,19 +190,22 @@ export default function ChatScreen() {
 
       if (!result.canceled && result.assets[0]) {
         const file = result.assets[0];
-        const fileInfo = await FileSystem.getInfoAsync(file.uri);
         
         // Read file as base64
         const fileBase64 = await FileSystem.readAsStringAsync(file.uri, {
           encoding: FileSystem.EncodingType.Base64,
         });
 
-        await handleSend('file', {
-          text: `📄 ${file.name}`,
-          fileName: file.name,
-          fileSize: file.size,
-          fileType: file.mimeType,
-          fileBase64,
+        // Set as pending attachment instead of auto-sending
+        setPendingAttachment({
+          type: 'file',
+          data: {
+            text: `📄 ${file.name}`,
+            fileName: file.name,
+            fileSize: file.size,
+            fileType: file.mimeType,
+            fileBase64,
+          },
         });
       }
     } catch (error) {
