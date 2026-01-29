@@ -204,22 +204,27 @@ export default function ChatScreen() {
       if (!result.canceled && result.assets[0]) {
         const file = result.assets[0];
         
-        // Read file as base64
-        const fileBase64 = await FileSystem.readAsStringAsync(file.uri, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
+        try {
+          // Read file as base64 using the new API
+          const fileBase64 = await FileSystem.readAsStringAsync(file.uri, {
+            encoding: FileSystem.EncodingType.Base64,
+          });
 
-        // Set as pending attachment instead of auto-sending
-        setPendingAttachment({
-          type: 'file',
-          data: {
-            text: `📄 ${file.name}`,
-            fileName: file.name,
-            fileSize: file.size,
-            fileType: file.mimeType,
-            fileBase64,
-          },
-        });
+          // Set as pending attachment instead of auto-sending
+          setPendingAttachment({
+            type: 'file',
+            data: {
+              text: `📄 ${file.name}`,
+              fileName: file.name,
+              fileSize: file.size || 0,
+              fileType: file.mimeType,
+              fileBase64,
+            },
+          });
+        } catch (readError) {
+          console.error('Failed to read file:', readError);
+          Alert.alert('Error', 'Failed to read file content');
+        }
       }
     } catch (error) {
       console.error('File picker error:', error);
