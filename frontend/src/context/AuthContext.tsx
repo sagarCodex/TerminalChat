@@ -14,7 +14,7 @@ interface User {
 
 interface AuthContextType {
   user: User | null;
-  login: (username: string) => Promise<void>;
+  login: (username: string, password: string, isRegister?: boolean) => Promise<void>;
   logout: () => void;
   loading: boolean;
 }
