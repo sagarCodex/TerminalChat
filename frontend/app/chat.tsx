@@ -649,6 +649,65 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#00FF00',
   },
+  attachmentPreview: {
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#00FF00',
+    backgroundColor: '#001100',
+    padding: 12,
+  },
+  previewImageContainer: {
+    position: 'relative',
+  },
+  previewImage: {
+    width: 120,
+    height: 120,
+    borderRadius: 4,
+  },
+  removeAttachment: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+  },
+  previewFileContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  previewFileInfo: {
+    flex: 1,
+  },
+  previewFileName: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#00FF00',
+  },
+  previewFileSize: {
+    fontFamily: 'SpaceMono',
+    fontSize: 10,
+    color: '#666666',
+    marginTop: 2,
+  },
+  previewContactContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  previewContactInfo: {
+    flex: 1,
+  },
+  previewContactName: {
+    fontFamily: 'SpaceMono',
+    fontSize: 13,
+    color: '#00FF00',
+    fontWeight: 'bold',
+  },
+  previewContactLabel: {
+    fontFamily: 'SpaceMono',
+    fontSize: 10,
+    color: '#666666',
+    marginTop: 2,
+  },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
