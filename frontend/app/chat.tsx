@@ -304,6 +304,9 @@ const styles = StyleSheet.create({
   backButton: {
     padding: 4,
   },
+  clearButton: {
+    padding: 8,
+  },
   headerInfo: {
     flex: 1,
   },
