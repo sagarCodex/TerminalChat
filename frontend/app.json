@@ -37,6 +37,17 @@
     "plugins": [
       "expo-router",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Select photos to share in chat",
+          "cameraPermission": "Take photos to share in chat"
+        }
+      ],
+      [
+        "expo-document-picker",
+        {}
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
