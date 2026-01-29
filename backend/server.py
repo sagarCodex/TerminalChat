@@ -202,6 +202,13 @@ async def login_user(login_data: UserLogin):
         if not user:
             raise HTTPException(status_code=401, detail="Invalid username or password")
         
+        # Check if user has password (for users created before password feature)
+        if 'passwordHash' not in user:
+            raise HTTPException(
+                status_code=400, 
+                detail="This account was created before passwords were required. Please create a new account."
+            )
+        
         # Verify password
         password_match = bcrypt.checkpw(
             login_data.password.encode('utf-8'),
