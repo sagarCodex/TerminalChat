@@ -139,7 +139,8 @@ export default function ChatScreen() {
       // Mark as delivered
       setTimeout(async () => {
         setMessages((prev) =>
-          prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))\n        );
+          prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))
+        );
         await ChatStorageService.updateMessage(user.userId, userId as string, newMessage.id, {
           delivered: true,
         });
