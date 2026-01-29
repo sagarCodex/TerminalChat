@@ -81,11 +81,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await AsyncStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
     } catch (error: any) {
-      console.error('Login failed:', error);
+      // Clean error handling without console logs
       if (error.response?.status === 401) {
         throw new Error('Invalid username or password');
       } else if (error.response?.status === 400) {
-        throw new Error('Username already exists');
+        throw new Error(error.response?.data?.detail || 'Username already exists');
       }
       throw new Error(error.response?.data?.detail || 'Authentication failed');
     }
