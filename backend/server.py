@@ -10,6 +10,7 @@ from typing import List, Optional
 from datetime import datetime
 from bson import ObjectId
 import socketio
+import bcrypt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
