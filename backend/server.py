@@ -37,8 +37,13 @@ api_router = APIRouter(prefix="/api")
 # Pydantic Models
 class UserRegister(BaseModel):
     username: str
+    password: str
     publicKey: str
     signingKey: str
+
+class UserLogin(BaseModel):
+    username: str
+    password: str
 
 class UserResponse(BaseModel):
     userId: str
