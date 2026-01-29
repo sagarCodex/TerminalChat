@@ -206,22 +206,33 @@ export default function ChatScreen() {
         const file = result.assets[0];
         
         try {
-          // Read file as base64
-          const fileBase64 = await FileSystem.readAsStringAsync(file.uri, {
-            encoding: 'base64',
-          });
+          // Use fetch to read file content as base64
+          const response = await fetch(file.uri);
+          const blob = await response.blob();
+          
+          // Convert blob to base64
+          const reader = new FileReader();
+          reader.readAsDataURL(blob);
+          reader.onloadend = () => {
+            const base64data = reader.result as string;
+            // Remove the data URL prefix (e.g., "data:application/pdf;base64,")
+            const fileBase64 = base64data.split(',')[1];
 
-          // Set as pending attachment instead of auto-sending
-          setPendingAttachment({
-            type: 'file',
-            data: {
-              text: `📄 ${file.name}`,
-              fileName: file.name,
-              fileSize: file.size || 0,
-              fileType: file.mimeType,
-              fileBase64,
-            },
-          });
+            // Set as pending attachment
+            setPendingAttachment({
+              type: 'file',
+              data: {
+                text: `📄 ${file.name}`,
+                fileName: file.name,
+                fileSize: file.size || 0,
+                fileType: file.mimeType,
+                fileBase64,
+              },
+            });
+          };
+          reader.onerror = () => {
+            throw new Error('Failed to read file as base64');
+          };
         } catch (readError) {
           console.error('Failed to read file:', readError);
           Alert.alert('Error', 'Failed to read file content');
