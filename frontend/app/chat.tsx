@@ -222,6 +222,9 @@ export default function ChatScreen() {
             <Text style={styles.headerTitle}>{username}@terminal</Text>
             <Text style={styles.headerSubtitle}>End-to-end encrypted</Text>
           </View>
+          <TouchableOpacity onPress={handleClearChat} style={styles.clearButton}>
+            <Ionicons name="trash-outline" size={20} color="#FF5F56" />
+          </TouchableOpacity>
         </View>
 
         {/* Messages */}
