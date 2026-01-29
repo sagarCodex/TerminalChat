@@ -369,6 +369,51 @@ export default function ChatScreen() {
 
         {/* Input */}
         <View style={styles.inputContainer}>
+          {/* Attachment Preview */}
+          {pendingAttachment && (
+            <View style={styles.attachmentPreview}>
+              {pendingAttachment.type === 'image' && (
+                <View style={styles.previewImageContainer}>
+                  <Image
+                    source={{ uri: `data:image/jpeg;base64,${pendingAttachment.data.imageBase64}` }}
+                    style={styles.previewImage}
+                    resizeMode="cover"
+                  />
+                  <TouchableOpacity
+                    style={styles.removeAttachment}
+                    onPress={() => setPendingAttachment(null)}
+                  >
+                    <Ionicons name="close-circle" size={24} color="#FF5F56" />
+                  </TouchableOpacity>
+                </View>
+              )}
+              {pendingAttachment.type === 'file' && (
+                <View style={styles.previewFileContainer}>
+                  <Ionicons name="document-outline" size={32} color="#00FF00" />
+                  <View style={styles.previewFileInfo}>
+                    <Text style={styles.previewFileName}>{pendingAttachment.data.fileName}</Text>
+                    <Text style={styles.previewFileSize}>{formatFileSize(pendingAttachment.data.fileSize || 0)}</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setPendingAttachment(null)}>
+                    <Ionicons name="close-circle" size={24} color="#FF5F56" />
+                  </TouchableOpacity>
+                </View>
+              )}
+              {pendingAttachment.type === 'contact' && (
+                <View style={styles.previewContactContainer}>
+                  <Ionicons name="person-outline" size={32} color="#00FF00" />
+                  <View style={styles.previewContactInfo}>
+                    <Text style={styles.previewContactName}>{pendingAttachment.data.contactUsername}</Text>
+                    <Text style={styles.previewContactLabel}>Terminal User</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setPendingAttachment(null)}>
+                    <Ionicons name="close-circle" size={24} color="#FF5F56" />
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
           <View style={styles.inputRow}>
             <Text style={styles.inputPrompt}>{user?.username}@terminal:~$ </Text>
             <TextInput
@@ -379,9 +424,10 @@ export default function ChatScreen() {
               placeholderTextColor="#006400"
               multiline
               maxLength={500}
-              onSubmitEditing={() => message.trim() && handleSend()}
+              onSubmitEditing={handleSend}
+              editable={!pendingAttachment}
             />
-            {!message && (
+            {!message && !pendingAttachment && (
               <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>▊</Text>
             )}
           </View>
@@ -389,13 +435,14 @@ export default function ChatScreen() {
             <TouchableOpacity
               style={styles.attachButton}
               onPress={() => setShowAttachMenu(!showAttachMenu)}
+              disabled={!!pendingAttachment}
             >
-              <Ionicons name="attach-outline" size={20} color="#00FF00" />
+              <Ionicons name="attach-outline" size={20} color={pendingAttachment ? '#666666' : '#00FF00'} />
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.sendButton, !message.trim() && styles.sendButtonDisabled]}
-              onPress={() => handleSend()}
-              disabled={!message.trim()}
+              style={[styles.sendButton, (!message.trim() && !pendingAttachment) && styles.sendButtonDisabled]}
+              onPress={handleSend}
+              disabled={!message.trim() && !pendingAttachment}
             >
               <Ionicons name="send" size={20} color="#00FF00" />
             </TouchableOpacity>
