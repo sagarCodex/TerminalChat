@@ -17,6 +17,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 export default function LoginScreen() {
   const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [cursorVisible, setCursorVisible] = useState(true);
   const { user, login } = useAuth();
