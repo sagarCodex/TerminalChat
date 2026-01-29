@@ -29,6 +29,25 @@ export default function ChatScreen() {
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
 
+  // Load chat history from local storage on mount
+  useEffect(() => {
+    loadChatHistory();
+  }, [userId, user]);
+
+  const loadChatHistory = async () => {
+    if (!user || !userId) return;
+    
+    try {
+      const storedMessages = await ChatStorageService.loadMessages(user.userId, userId as string);
+      if (storedMessages.length > 0) {
+        setMessages(storedMessages);
+        console.log(`Loaded ${storedMessages.length} messages from storage`);
+      }
+    } catch (error) {
+      console.error('Failed to load chat history:', error);
+    }
+  };
+
   // Blinking cursor
   useEffect(() => {
     const interval = setInterval(() => {
