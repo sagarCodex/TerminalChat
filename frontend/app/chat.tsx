@@ -319,6 +319,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     marginTop: 2,
   },
+  clearButton: {
+    padding: 4,
+  },
   messagesContainer: {
     padding: 16,
     gap: 12,
