@@ -97,7 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Keep keys for next login
       setUser(null);
     } catch (error) {
-      console.error('Logout failed:', error);
+      // Logout failed - continue anyway
     }
   };
 
