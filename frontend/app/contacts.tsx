@@ -57,13 +57,29 @@ export default function ContactsScreen() {
   };
 
   const handleUserSelect = (selectedUser: any) => {
-    router.push({
-      pathname: '/chat',
-      params: {
-        userId: selectedUser._id,
-        username: selectedUser.username,
-      },
-    });
+    if (shareMode && chatUserId) {
+      // Share mode: send contact back to chat
+      router.push({
+        pathname: '/chat',
+        params: {
+          userId: chatUserId,
+          username: params.username,
+          shareContact: 'true',
+          contactUserId: selectedUser._id,
+          contactUsername: selectedUser.username,
+          contactPublicKey: selectedUser.publicKey || '',
+        },
+      });
+    } else {
+      // Normal mode: open chat with selected user
+      router.push({
+        pathname: '/chat',
+        params: {
+          userId: selectedUser._id,
+          username: selectedUser.username,
+        },
+      });
+    }
   };
 
   const handleLogout = async () => {
