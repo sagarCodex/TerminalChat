@@ -113,12 +113,19 @@ export default function ChatScreen() {
         id: Date.now().toString(),
         text: messageText,
         senderId: user.userId,
+        recipientId: userId as string,
         timestamp: Date.now(),
         delivered: false,
+        encryptedContent,
+        ephemeralPublicKey,
       };
 
       // Add to local messages immediately
       setMessages((prev) => [...prev, newMessage]);
+
+      // Save to local storage
+      await ChatStorageService.addMessage(user.userId, userId as string, newMessage);
+      console.log('Message saved to local storage');
 
       // Send via socket (temporarily disabled - will implement HTTP polling)
       // socketSendMessage({
@@ -131,15 +138,47 @@ export default function ChatScreen() {
       console.log('Message queued (Socket.IO temporarily disabled)');
 
       // Mark as delivered after a short delay (simulate)
-      setTimeout(() => {
+      setTimeout(async () => {
         setMessages((prev) =>
           prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))
         );
+        // Update in storage
+        await ChatStorageService.updateMessage(user.userId, userId as string, newMessage.id, {
+          delivered: true,
+        });
       }, 500);
     } catch (error) {
       console.error('Failed to send message:', error);
-      alert('Failed to send message. Please try again.');
+      Alert.alert('Error', 'Failed to send message. Please try again.');
     }
+  };
+
+  const handleClearChat = () => {
+    Alert.alert(
+      'Clear Chat History',
+      'Are you sure you want to delete all messages in this conversation? This cannot be undone.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: async () => {
+            if (!user) return;
+            try {
+              await ChatStorageService.clearConversation(user.userId, userId as string);
+              setMessages([]);
+              console.log('Chat history cleared');
+            } catch (error) {
+              console.error('Failed to clear chat:', error);
+              Alert.alert('Error', 'Failed to clear chat history');
+            }
+          },
+        },
+      ]
+    );
   };
 
   const formatTimestamp = (timestamp: number) => {
