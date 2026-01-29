@@ -206,9 +206,9 @@ export default function ChatScreen() {
         const file = result.assets[0];
         
         try {
-          // Read file as base64 using the new API
+          // Read file as base64
           const fileBase64 = await FileSystem.readAsStringAsync(file.uri, {
-            encoding: FileSystem.EncodingType.Base64,
+            encoding: 'base64',
           });
 
           // Set as pending attachment instead of auto-sending
