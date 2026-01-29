@@ -33,6 +33,7 @@ export default function ChatScreen() {
   const [cursorVisible, setCursorVisible] = useState(true);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [pendingAttachment, setPendingAttachment] = useState<any>(null); // Store pending attachment
   const { user } = useAuth();
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
@@ -40,13 +41,17 @@ export default function ChatScreen() {
   // Check if we're returning with a shared contact
   useEffect(() => {
     if (params.shareContact === 'true' && params.contactUserId) {
-      handleSend('contact', {
-        text: `👤 ${params.contactUsername}`,
-        contactUserId: params.contactUserId,
-        contactUsername: params.contactUsername,
-        contactPublicKey: params.contactPublicKey || '',
+      // Set as pending attachment instead of auto-sending
+      setPendingAttachment({
+        type: 'contact',
+        data: {
+          text: `👤 ${params.contactUsername}`,
+          contactUserId: params.contactUserId,
+          contactUsername: params.contactUsername,
+          contactPublicKey: params.contactPublicKey || '',
+        },
       });
-      // Clear the params after sending
+      // Clear the params
       router.setParams({
         shareContact: undefined,
         contactUserId: undefined,
