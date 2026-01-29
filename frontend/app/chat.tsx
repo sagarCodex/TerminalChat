@@ -26,7 +26,8 @@ import * as FileSystem from 'expo-file-system';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function ChatScreen() {
-  const { userId, username } = useLocalSearchParams();
+  const params = useLocalSearchParams();
+  const { userId, username } = params;
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState<any[]>([]);
   const [cursorVisible, setCursorVisible] = useState(true);
@@ -35,6 +36,25 @@ export default function ChatScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
+
+  // Check if we're returning with a shared contact
+  useEffect(() => {
+    if (params.shareContact === 'true' && params.contactUserId) {
+      handleSend('contact', {
+        text: `👤 ${params.contactUsername}`,
+        contactUserId: params.contactUserId,
+        contactUsername: params.contactUsername,
+        contactPublicKey: params.contactPublicKey || '',
+      });
+      // Clear the params after sending
+      router.setParams({
+        shareContact: undefined,
+        contactUserId: undefined,
+        contactUsername: undefined,
+        contactPublicKey: undefined,
+      });
+    }
+  }, [params.shareContact]);
 
   // Load chat history from local storage on mount
   useEffect(() => {
