@@ -51,7 +51,7 @@ export default function LoginScreen() {
       await login(username.trim(), password.trim(), isRegisterMode);
       // Navigation will happen via useEffect above
     } catch (error: any) {
-      console.error('Login failed:', error);
+      // Only show user-friendly alert, don't log to console in production
       Alert.alert('Error', error.message || 'Authentication failed. Please try again.');
     } finally {
       setLoading(false);
