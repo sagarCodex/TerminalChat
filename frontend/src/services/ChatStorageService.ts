@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const MESSAGES_KEY_PREFIX = '@terminal_chat_messages_';
 
+export type MessageType = 'text' | 'image' | 'file' | 'contact';
+
 export interface StoredMessage {
   id: string;
   text: string;
@@ -11,6 +13,19 @@ export interface StoredMessage {
   delivered: boolean;
   encryptedContent?: string;
   ephemeralPublicKey?: string;
+  messageType?: MessageType;
+  // For images
+  imageUri?: string;
+  imageBase64?: string;
+  // For files
+  fileName?: string;
+  fileSize?: number;
+  fileType?: string;
+  fileBase64?: string;
+  // For contacts
+  contactUserId?: string;
+  contactUsername?: string;
+  contactPublicKey?: string;
 }
 
 class ChatStorageService {
