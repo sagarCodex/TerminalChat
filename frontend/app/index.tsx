@@ -278,6 +278,17 @@ const styles = StyleSheet.create({
     color: '#00FF00',
     fontWeight: 'bold',
   },
+  toggleButton: {
+    marginTop: 16,
+    padding: 12,
+    alignItems: 'center',
+  },
+  toggleText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#00FF00',
+    textDecorationLine: 'underline',
+  },
   footer: {
     marginTop: 32,
     gap: 8,
