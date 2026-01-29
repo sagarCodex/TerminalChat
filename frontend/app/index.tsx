@@ -40,15 +40,18 @@ export default function LoginScreen() {
   }, [user]);
 
   const handleLogin = async () => {
-    if (!username.trim()) return;
+    if (!username.trim() || !password.trim()) {
+      Alert.alert('Error', 'Please enter both username and password');
+      return;
+    }
 
     setLoading(true);
     try {
-      await login(username.trim());
+      await login(username.trim(), password.trim(), isRegisterMode);
       // Navigation will happen via useEffect above
-    } catch (error) {
+    } catch (error: any) {
       console.error('Login failed:', error);
-      alert('Login failed. Please try again.');
+      Alert.alert('Error', error.message || 'Authentication failed. Please try again.');
     } finally {
       setLoading(false);
     }
