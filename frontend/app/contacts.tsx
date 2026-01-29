@@ -120,15 +120,29 @@ export default function ContactsScreen() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <View>
-          <Text style={styles.headerTitle}>TERMINAL CHAT</Text>
-          <Text style={styles.headerSubtitle}>
-            {user?.username}@terminal ~ online: {onlineUsers.length}
-          </Text>
-        </View>
-        <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
-          <Ionicons name="log-out-outline" size={24} color="#FF5F56" />
-        </TouchableOpacity>
+        {shareMode ? (
+          <>
+            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+              <Ionicons name="arrow-back" size={24} color="#00FF00" />
+            </TouchableOpacity>
+            <View>
+              <Text style={styles.headerTitle}>SELECT CONTACT TO SHARE</Text>
+              <Text style={styles.headerSubtitle}>Tap a contact to share in chat</Text>
+            </View>
+          </>
+        ) : (
+          <>
+            <View>
+              <Text style={styles.headerTitle}>TERMINAL CHAT</Text>
+              <Text style={styles.headerSubtitle}>
+                {user?.username}@terminal ~ online: {onlineUsers.length}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
+              <Ionicons name="log-out-outline" size={24} color="#FF5F56" />
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {/* Contacts List */}
