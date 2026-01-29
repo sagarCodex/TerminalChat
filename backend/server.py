@@ -159,46 +159,73 @@ async def private_message(sid, data):
 # REST API Routes
 @api_router.post("/auth/register", response_model=UserResponse)
 async def register_user(user_data: UserRegister):
-    """Register or login user"""
+    """Register new user with password"""
     try:
         # Check if user exists
         existing_user = await db.users.find_one({'username': user_data.username})
         
         if existing_user:
-            # Update public keys
-            await db.users.update_one(
-                {'_id': existing_user['_id']},
-                {
-                    '$set': {
-                        'publicKey': user_data.publicKey,
-                        'signingKey': user_data.signingKey,
-                        'lastSeen': datetime.now()
-                    }
-                }
-            )
-            return UserResponse(
-                userId=str(existing_user['_id']),
-                username=existing_user['username'],
-                createdAt=existing_user['createdAt']
-            )
-        else:
-            # Create new user
-            user_doc = {
-                'username': user_data.username,
-                'publicKey': user_data.publicKey,
-                'signingKey': user_data.signingKey,
-                'createdAt': datetime.now(),
-                'lastSeen': datetime.now()
-            }
-            result = await db.users.insert_one(user_doc)
-            
-            return UserResponse(
-                userId=str(result.inserted_id),
-                username=user_data.username,
-                createdAt=user_doc['createdAt']
-            )
+            raise HTTPException(status_code=400, detail="Username already exists")
+        
+        # Hash password
+        password_hash = bcrypt.hashpw(user_data.password.encode('utf-8'), bcrypt.gensalt())
+        
+        # Create new user
+        user_doc = {
+            'username': user_data.username,
+            'passwordHash': password_hash.decode('utf-8'),
+            'publicKey': user_data.publicKey,
+            'signingKey': user_data.signingKey,
+            'createdAt': datetime.now(),
+            'lastSeen': datetime.now()
+        }
+        result = await db.users.insert_one(user_doc)
+        
+        return UserResponse(
+            userId=str(result.inserted_id),
+            username=user_data.username,
+            createdAt=user_doc['createdAt']
+        )
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"Registration error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/auth/login", response_model=UserResponse)
+async def login_user(login_data: UserLogin):
+    """Login existing user"""
+    try:
+        # Find user
+        user = await db.users.find_one({'username': login_data.username})
+        
+        if not user:
+            raise HTTPException(status_code=401, detail="Invalid username or password")
+        
+        # Verify password
+        password_match = bcrypt.checkpw(
+            login_data.password.encode('utf-8'),
+            user['passwordHash'].encode('utf-8')
+        )
+        
+        if not password_match:
+            raise HTTPException(status_code=401, detail="Invalid username or password")
+        
+        # Update last seen
+        await db.users.update_one(
+            {'_id': user['_id']},
+            {'$set': {'lastSeen': datetime.now()}}
+        )
+        
+        return UserResponse(
+            userId=str(user['_id']),
+            username=user['username'],
+            createdAt=user['createdAt']
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Login error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/users", response_model=List[dict])
