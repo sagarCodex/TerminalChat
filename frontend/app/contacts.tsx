@@ -220,6 +220,10 @@ const styles = StyleSheet.create({
   logoutButton: {
     padding: 8,
   },
+  backButton: {
+    padding: 4,
+    marginRight: 12,
+  },
   content: {
     flex: 1,
     padding: 16,
