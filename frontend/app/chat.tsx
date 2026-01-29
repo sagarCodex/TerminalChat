@@ -8,6 +8,7 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -15,6 +16,7 @@ import { useAuth } from '../src/context/AuthContext';
 // import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
 import { Ionicons } from '@expo/vector-icons';
 import { encryptMessage, decryptMessage } from '../src/utils/crypto';
+import ChatStorageService from '../src/services/ChatStorageService';
 
 export default function ChatScreen() {
   const { userId, username } = useLocalSearchParams();
