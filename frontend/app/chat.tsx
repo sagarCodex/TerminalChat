@@ -88,9 +88,23 @@ export default function ChatScreen() {
     return () => clearInterval(interval);
   }, []);
 
-  const handleSend = async (messageType: MessageType = 'text', additionalData?: any) => {
+  const handleSend = async () => {
     if (!user) return;
+    
+    // Check if we have pending attachment
+    if (pendingAttachment) {
+      const { type, data } = pendingAttachment;
+      await sendMessage(type, data);
+      setPendingAttachment(null);
+      return;
+    }
+    
+    // Send text message
+    if (!message.trim()) return;
+    await sendMessage('text');
+  };
 
+  const sendMessage = async (messageType: MessageType = 'text', additionalData?: any) => {
     try {
       const messageText = messageType === 'text' ? message.trim() : '';
       
@@ -125,8 +139,7 @@ export default function ChatScreen() {
       // Mark as delivered
       setTimeout(async () => {
         setMessages((prev) =>
-          prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))
-        );
+          prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))\n        );
         await ChatStorageService.updateMessage(user.userId, userId as string, newMessage.id, {
           delivered: true,
         });
