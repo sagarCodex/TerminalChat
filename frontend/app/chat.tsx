@@ -9,23 +9,30 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Image,
+  Modal,
+  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
-// import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
 import { Ionicons } from '@expo/vector-icons';
-import { encryptMessage, decryptMessage } from '../src/utils/crypto';
-import ChatStorageService from '../src/services/ChatStorageService';
+import { encryptMessage } from '../src/utils/crypto';
+import ChatStorageService, { MessageType } from '../src/services/ChatStorageService';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function ChatScreen() {
   const { userId, username } = useLocalSearchParams();
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState<any[]>([]);
   const [cursorVisible, setCursorVisible] = useState(true);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const { user } = useAuth();
-  // const { socket, sendMessage: socketSendMessage } = useSocket(); // Temporarily disabled
-  const socket = null; // Temporary placeholder
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
 
@@ -56,56 +63,16 @@ export default function ChatScreen() {
     return () => clearInterval(interval);
   }, []);
 
-  // Listen for incoming messages
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleMessage = async (data: any) => {
-      // Check if message is for this conversation
-      if (data.senderId === userId || data.recipientId === userId) {
-        try {
-          // Decrypt message if it's from the other user
-          let decryptedText = data.text;
-          if (data.senderId === userId && data.encrypted) {
-            decryptedText = await decryptMessage(
-              data.encryptedContent,
-              data.ephemeralPublicKey,
-              data.senderId
-            );
-          }
-
-          const newMessage = {
-            id: data.id || Date.now().toString(),
-            text: decryptedText,
-            senderId: data.senderId,
-            timestamp: data.timestamp || Date.now(),
-            delivered: true,
-          };
-
-          setMessages((prev) => [...prev, newMessage]);
-        } catch (error) {
-          console.error('Failed to decrypt message:', error);
-        }
-      }
-    };
-
-    socket.on('private_message', handleMessage);
-
-    return () => {
-      socket.off('private_message', handleMessage);
-    };
-  }, [socket, userId]);
-
-  const handleSend = async () => {
-    if (!message.trim() || !user) return;
-
-    const messageText = message.trim();
-    setMessage('');
+  const handleSend = async (messageType: MessageType = 'text', additionalData?: any) => {
+    if (!user) return;
 
     try {
-      // Encrypt the message
+      const messageText = messageType === 'text' ? message.trim() : '';
+      
+      // Encrypt the message content
+      const contentToEncrypt = messageType === 'text' ? messageText : JSON.stringify(additionalData);
       const { encryptedContent, ephemeralPublicKey } = await encryptMessage(
-        messageText,
+        contentToEncrypt,
         userId as string
       );
 
@@ -118,31 +85,23 @@ export default function ChatScreen() {
         delivered: false,
         encryptedContent,
         ephemeralPublicKey,
+        messageType,
+        ...additionalData,
       };
 
       // Add to local messages immediately
       setMessages((prev) => [...prev, newMessage]);
+      setMessage('');
 
       // Save to local storage
       await ChatStorageService.addMessage(user.userId, userId as string, newMessage);
       console.log('Message saved to local storage');
 
-      // Send via socket (temporarily disabled - will implement HTTP polling)
-      // socketSendMessage({
-      //   recipientId: userId,
-      //   encryptedContent,
-      //   ephemeralPublicKey,
-      //   encrypted: true,
-      // });
-
-      console.log('Message queued (Socket.IO temporarily disabled)');
-
-      // Mark as delivered after a short delay (simulate)
+      // Mark as delivered
       setTimeout(async () => {
         setMessages((prev) =>
           prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))
         );
-        // Update in storage
         await ChatStorageService.updateMessage(user.userId, userId as string, newMessage.id, {
           delivered: true,
         });
@@ -153,15 +112,82 @@ export default function ChatScreen() {
     }
   };
 
+  const handleImagePick = async (fromCamera: boolean) => {
+    setShowAttachMenu(false);
+    
+    try {
+      const permission = fromCamera 
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert('Permission Required', 'Please allow access to continue');
+        return;
+      }
+
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            quality: 0.7,
+            base64: true,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.7,
+            base64: true,
+          });
+
+      if (!result.canceled && result.assets[0].base64) {
+        await handleSend('image', {
+          text: '📷 Image',
+          imageBase64: result.assets[0].base64,
+          imageUri: result.assets[0].uri,
+        });
+      }
+    } catch (error) {
+      console.error('Image picker error:', error);
+      Alert.alert('Error', 'Failed to pick image');
+    }
+  };
+
+  const handleFilePick = async () => {
+    setShowAttachMenu(false);
+    
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        const file = result.assets[0];
+        const fileInfo = await FileSystem.getInfoAsync(file.uri);
+        
+        // Read file as base64
+        const fileBase64 = await FileSystem.readAsStringAsync(file.uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+
+        await handleSend('file', {
+          text: `📄 ${file.name}`,
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.mimeType,
+          fileBase64,
+        });
+      }
+    } catch (error) {
+      console.error('File picker error:', error);
+      Alert.alert('Error', 'Failed to pick file');
+    }
+  };
+
   const handleClearChat = () => {
     Alert.alert(
       'Clear Chat History',
       'Are you sure you want to delete all messages in this conversation? This cannot be undone.',
       [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
+        { text: 'Cancel', style: 'cancel' },
         {
           text: 'Clear',
           style: 'destructive',
@@ -186,6 +212,12 @@ export default function ChatScreen() {
     return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   };
 
+  const formatFileSize = (bytes: number) => {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  };
+
   const renderMessage = ({ item }: any) => {
     const isOwn = item.senderId === user?.userId;
     const displayName = isOwn ? user?.username : username;
@@ -201,7 +233,47 @@ export default function ChatScreen() {
             </Text>
           )}
         </Text>
-        <Text style={styles.messageText}>$ {item.text}</Text>
+        
+        {/* Text Message */}
+        {item.messageType === 'text' || !item.messageType ? (
+          <Text style={styles.messageText}>$ {item.text}</Text>
+        ) : null}
+
+        {/* Image Message */}
+        {item.messageType === 'image' && item.imageBase64 ? (
+          <TouchableOpacity onPress={() => setSelectedImage(`data:image/jpeg;base64,${item.imageBase64}`)}>
+            <View style={styles.imageContainer}>
+              <Image
+                source={{ uri: `data:image/jpeg;base64,${item.imageBase64}` }}
+                style={styles.imagePreview}
+                resizeMode="cover"
+              />
+              <View style={styles.imageBorder} />
+            </View>
+          </TouchableOpacity>
+        ) : null}
+
+        {/* File Message */}
+        {item.messageType === 'file' ? (
+          <View style={styles.fileContainer}>
+            <Ionicons name="document-outline" size={24} color="#00FF00" />
+            <View style={styles.fileInfo}>
+              <Text style={styles.fileName}>{item.fileName}</Text>
+              <Text style={styles.fileSize}>{formatFileSize(item.fileSize || 0)}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Contact Message */}
+        {item.messageType === 'contact' ? (
+          <View style={styles.contactCard}>
+            <Ionicons name="person-outline" size={32} color="#00FF00" />
+            <View style={styles.contactInfo}>
+              <Text style={styles.contactName}>{item.contactUsername}</Text>
+              <Text style={styles.contactLabel}>Terminal User</Text>
+            </View>
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -243,13 +315,9 @@ export default function ChatScreen() {
               </Text>
               <Text style={styles.emptyText}>
                 <Text style={styles.prompt}>system@terminal:~$ </Text>
-                Encryption: ChaCha20-Poly1305
+                Share: Images 📷, Files 📄, Contacts 👤
               </Text>
-              <Text style={styles.emptyText}>
-                <Text style={styles.prompt}>system@terminal:~$ </Text>
-                Key exchange: X25519
-              </Text>
-              <Text style={styles.emptySubtext}>Start typing to send a message...</Text>
+              <Text style={styles.emptySubtext}>Start typing or attach files...</Text>
             </View>
           }
         />
@@ -266,21 +334,69 @@ export default function ChatScreen() {
               placeholderTextColor="#006400"
               multiline
               maxLength={500}
-              onSubmitEditing={handleSend}
+              onSubmitEditing={() => message.trim() && handleSend()}
             />
             {!message && (
               <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>▊</Text>
             )}
           </View>
-          <TouchableOpacity
-            style={[styles.sendButton, !message.trim() && styles.sendButtonDisabled]}
-            onPress={handleSend}
-            disabled={!message.trim()}
-          >
-            <Ionicons name="send" size={20} color="#00FF00" />
-          </TouchableOpacity>
+          <View style={styles.buttonRow}>
+            <TouchableOpacity
+              style={styles.attachButton}
+              onPress={() => setShowAttachMenu(!showAttachMenu)}
+            >
+              <Ionicons name="attach-outline" size={20} color="#00FF00" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.sendButton, !message.trim() && styles.sendButtonDisabled]}
+              onPress={() => handleSend()}
+              disabled={!message.trim()}
+            >
+              <Ionicons name="send" size={20} color="#00FF00" />
+            </TouchableOpacity>
+          </View>
         </View>
       </KeyboardAvoidingView>
+
+      {/* Attachment Menu */}
+      {showAttachMenu && (
+        <View style={styles.attachMenu}>
+          <TouchableOpacity style={styles.attachOption} onPress={() => handleImagePick(false)}>
+            <Ionicons name="image-outline" size={24} color="#00FF00" />
+            <Text style={styles.attachText}>Gallery</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.attachOption} onPress={() => handleImagePick(true)}>
+            <Ionicons name="camera-outline" size={24} color="#00FF00" />
+            <Text style={styles.attachText}>Camera</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.attachOption} onPress={handleFilePick}>
+            <Ionicons name="document-outline" size={24} color="#00FF00" />
+            <Text style={styles.attachText}>File</Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={styles.attachOption} 
+            onPress={() => {
+              setShowAttachMenu(false);
+              router.push({ pathname: '/contacts', params: { shareMode: 'true', chatUserId: userId } });
+            }}
+          >
+            <Ionicons name="person-outline" size={24} color="#00FF00" />
+            <Text style={styles.attachText}>Contact</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Image Viewer Modal */}
+      <Modal visible={!!selectedImage} transparent onRequestClose={() => setSelectedImage(null)}>
+        <View style={styles.modalContainer}>
+          <TouchableOpacity style={styles.modalClose} onPress={() => setSelectedImage(null)}>
+            <Ionicons name="close" size={32} color="#00FF00" />
+          </TouchableOpacity>
+          {selectedImage && (
+            <Image source={{ uri: selectedImage }} style={styles.fullImage} resizeMode="contain" />
+          )}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -322,9 +438,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     marginTop: 2,
   },
-  clearButton: {
-    padding: 4,
-  },
   messagesContainer: {
     padding: 16,
     gap: 12,
@@ -353,6 +466,74 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     lineHeight: 20,
   },
+  imageContainer: {
+    marginTop: 8,
+    position: 'relative',
+  },
+  imagePreview: {
+    width: SCREEN_WIDTH * 0.6,
+    height: SCREEN_WIDTH * 0.6,
+    borderRadius: 4,
+  },
+  imageBorder: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 2,
+    borderColor: '#00FF00',
+    borderRadius: 4,
+  },
+  fileContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#00FF00',
+    backgroundColor: '#001100',
+    marginTop: 8,
+  },
+  fileInfo: {
+    flex: 1,
+  },
+  fileName: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#00FF00',
+  },
+  fileSize: {
+    fontFamily: 'SpaceMono',
+    fontSize: 10,
+    color: '#666666',
+    marginTop: 2,
+  },
+  contactCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#00FF00',
+    backgroundColor: '#001100',
+    marginTop: 8,
+  },
+  contactInfo: {
+    flex: 1,
+  },
+  contactName: {
+    fontFamily: 'SpaceMono',
+    fontSize: 14,
+    color: '#00FF00',
+    fontWeight: 'bold',
+  },
+  contactLabel: {
+    fontFamily: 'SpaceMono',
+    fontSize: 10,
+    color: '#666666',
+    marginTop: 2,
+  },
   emptyContainer: {
     paddingVertical: 48,
     gap: 8,
@@ -372,20 +553,18 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   inputContainer: {
-    flexDirection: 'row',
     padding: 16,
     borderTopWidth: 1,
     borderTopColor: '#00FF00',
-    gap: 8,
   },
   inputRow: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#00FF00',
     padding: 12,
     backgroundColor: '#001100',
+    marginBottom: 8,
   },
   inputPrompt: {
     fontFamily: 'SpaceMono',
@@ -406,7 +585,21 @@ const styles = StyleSheet.create({
     color: '#00FF00',
     marginLeft: 4,
   },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  attachButton: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#00FF00',
+    padding: 12,
+    backgroundColor: '#001100',
+  },
   sendButton: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
@@ -416,5 +609,45 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     opacity: 0.3,
+  },
+  attachMenu: {
+    position: 'absolute',
+    bottom: 140,
+    left: 16,
+    right: 16,
+    backgroundColor: '#000000',
+    borderWidth: 2,
+    borderColor: '#00FF00',
+    padding: 8,
+  },
+  attachOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#003300',
+  },
+  attachText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 14,
+    color: '#00FF00',
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalClose: {
+    position: 'absolute',
+    top: 50,
+    right: 20,
+    zIndex: 10,
+    padding: 8,
+  },
+  fullImage: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_WIDTH,
   },
 });
