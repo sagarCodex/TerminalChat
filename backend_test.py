@@ -60,17 +60,20 @@ class TerminalChatTester:
         test_users_data = [
             {
                 "username": "alice_crypto",
+                "password": "SecurePass123!",
                 "publicKey": "alice_public_key_base64_encoded_data_here",
                 "signingKey": "alice_signing_key_base64_encoded_data_here"
             },
             {
-                "username": "bob_secure", 
+                "username": "bob_secure",
+                "password": "SecurePass456!",
                 "publicKey": "bob_public_key_base64_encoded_data_here",
                 "signingKey": "bob_signing_key_base64_encoded_data_here"
             },
             {
                 "username": "charlie_terminal",
-                "publicKey": "charlie_public_key_base64_encoded_data_here", 
+                "password": "SecurePass789!",
+                "publicKey": "charlie_public_key_base64_encoded_data_here",
                 "signingKey": "charlie_signing_key_base64_encoded_data_here"
             }
         ]
@@ -88,19 +91,22 @@ class TerminalChatTester:
                     if response.status == 200:
                         result = await response.json()
                         
-                        # Verify response structure
-                        required_fields = ['userId', 'username', 'createdAt']
+                        # Verify response structure (now includes token)
+                        required_fields = ['userId', 'username', 'createdAt', 'token']
                         if all(field in result for field in required_fields):
                             print(f"✅ User '{user_data['username']}' registered successfully")
                             print(f"   - User ID: {result['userId']}")
                             print(f"   - Username: {result['username']}")
                             print(f"   - Created: {result['createdAt']}")
-                            
+                            print(f"   - Token: {result['token'][:20]}...")
+
                             self.test_users.append({
                                 'userId': result['userId'],
                                 'username': result['username'],
                                 'publicKey': user_data['publicKey'],
-                                'signingKey': user_data['signingKey']
+                                'signingKey': user_data['signingKey'],
+                                'token': result['token'],
+                                'password': user_data['password']
                             })
                             success_count += 1
                         else:
@@ -115,41 +121,47 @@ class TerminalChatTester:
             except Exception as e:
                 print(f"❌ User '{user_data['username']}' registration error: {str(e)}")
         
-        # Test duplicate username (should update keys, not fail)
+        # Test duplicate username (should be rejected with 400)
         if self.test_users:
             duplicate_user = {
                 "username": self.test_users[0]['username'],
+                "password": "AnotherPass123!",
                 "publicKey": "updated_public_key_data",
                 "signingKey": "updated_signing_key_data"
             }
-            
+
             try:
                 async with self.session.post(
                     f"{API_URL}/auth/register",
                     json=duplicate_user,
                     headers={"Content-Type": "application/json"}
                 ) as response:
-                    
-                    if response.status == 200:
-                        result = await response.json()
-                        print(f"✅ Duplicate username handled correctly - keys updated")
-                        print(f"   - Same User ID: {result['userId']}")
+
+                    if response.status == 400:
+                        print(f"✅ Duplicate username correctly rejected with 400")
                         success_count += 1
                     else:
-                        print(f"❌ Duplicate username test failed - Status: {response.status}")
-                        
+                        print(f"❌ Duplicate username test failed - Expected 400, got: {response.status}")
+
             except Exception as e:
                 print(f"❌ Duplicate username test error: {str(e)}")
-        
+
         print(f"\nUser Registration Summary: {success_count}/{len(test_users_data) + 1} tests passed")
         return success_count == len(test_users_data) + 1
     
     async def test_get_users_list(self):
-        """Test get users list API"""
+        """Test get users list API (authenticated)"""
         print("\n=== Testing Get Users List API ===")
-        
+
+        if not self.test_users:
+            print("❌ No test users available - cannot get auth token")
+            return False
+
+        token = self.test_users[0].get('token', '')
+        auth_headers = {"Authorization": f"Bearer {token}"}
+
         try:
-            async with self.session.get(f"{API_URL}/users") as response:
+            async with self.session.get(f"{API_URL}/users", headers=auth_headers) as response:
                 if response.status == 200:
                     users = await response.json()
                     
@@ -181,18 +193,20 @@ class TerminalChatTester:
             return False
     
     async def test_get_public_key(self):
-        """Test get public key API"""
+        """Test get public key API (authenticated)"""
         print("\n=== Testing Get Public Key API ===")
-        
+
         if not self.test_users:
             print("❌ No test users available for public key testing")
             return False
-        
+
         test_user = self.test_users[0]
         user_id = test_user['userId']
-        
+        token = test_user.get('token', '')
+        auth_headers = {"Authorization": f"Bearer {token}"}
+
         try:
-            async with self.session.get(f"{API_URL}/users/{user_id}/public-key") as response:
+            async with self.session.get(f"{API_URL}/users/{user_id}/public-key", headers=auth_headers) as response:
                 if response.status == 200:
                     key_data = await response.json()
                     
@@ -248,12 +262,13 @@ class TerminalChatTester:
             async def connect_error(data):
                 print(f"❌ Socket connection error: {data}")
             
-            # Connect with authentication
+            # Connect with JWT authentication
             auth_data = {
                 'userId': user1['userId'],
-                'username': user1['username']
+                'username': user1['username'],
+                'token': user1.get('token', '')
             }
-            
+
             await sio1.connect(BASE_URL, auth=auth_data)
             self.socket_clients.append(sio1)
             
@@ -297,9 +312,9 @@ class TerminalChatTester:
                 received_message = data
                 print(f"✅ Message received by {user2['username']}: {data}")
             
-            # Connect both users
-            auth1 = {'userId': user1['userId'], 'username': user1['username']}
-            auth2 = {'userId': user2['userId'], 'username': user2['username']}
+            # Connect both users with JWT tokens
+            auth1 = {'userId': user1['userId'], 'username': user1['username'], 'token': user1.get('token', '')}
+            auth2 = {'userId': user2['userId'], 'username': user2['username'], 'token': user2.get('token', '')}
             
             await sio1.connect(BASE_URL, auth=auth1)
             await sio2.connect(BASE_URL, auth=auth2)
@@ -313,7 +328,8 @@ class TerminalChatTester:
             test_message = {
                 'recipientId': user2['userId'],
                 'encryptedContent': 'encrypted_hello_world_message_content',
-                'ephemeralPublicKey': 'ephemeral_key_for_this_message'
+                'ephemeralPublicKey': 'ephemeral_key_for_this_message',
+                'nonce': 'dGVzdF9ub25jZQ=='
             }
             
             await sio1.emit('private_message', test_message)

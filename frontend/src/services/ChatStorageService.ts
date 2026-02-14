@@ -13,6 +13,7 @@ export interface StoredMessage {
   delivered: boolean;
   encryptedContent?: string;
   ephemeralPublicKey?: string;
+  nonce?: string;
   messageType?: MessageType;
   // For images
   imageUri?: string;
@@ -42,7 +43,7 @@ class ChatStorageService {
       const key = this.getConversationKey(userId1, userId2);
       await AsyncStorage.setItem(key, JSON.stringify(messages));
     } catch (error) {
-      console.error('Failed to save messages:', error);
+      // Failed to save messages:', error);
     }
   }
 
@@ -56,7 +57,7 @@ class ChatStorageService {
       }
       return [];
     } catch (error) {
-      console.error('Failed to load messages:', error);
+      // Failed to load messages:', error);
       return [];
     }
   }
@@ -72,7 +73,7 @@ class ChatStorageService {
         await this.saveMessages(userId1, userId2, existingMessages);
       }
     } catch (error) {
-      console.error('Failed to add message:', error);
+      // Failed to add message:', error);
     }
   }
 
@@ -91,7 +92,7 @@ class ChatStorageService {
         await this.saveMessages(userId1, userId2, messages);
       }
     } catch (error) {
-      console.error('Failed to update message:', error);
+      // Failed to update message:', error);
     }
   }
 
@@ -101,7 +102,7 @@ class ChatStorageService {
       const key = this.getConversationKey(userId1, userId2);
       await AsyncStorage.removeItem(key);
     } catch (error) {
-      console.error('Failed to clear conversation:', error);
+      // Failed to clear conversation:', error);
     }
   }
 
@@ -111,7 +112,7 @@ class ChatStorageService {
       const allKeys = await AsyncStorage.getAllKeys();
       return allKeys.filter(key => key.startsWith(MESSAGES_KEY_PREFIX));
     } catch (error) {
-      console.error('Failed to get conversations:', error);
+      // Failed to get conversations:', error);
       return [];
     }
   }
@@ -122,7 +123,7 @@ class ChatStorageService {
       const conversationKeys = await this.getAllConversations();
       await AsyncStorage.multiRemove(conversationKeys);
     } catch (error) {
-      console.error('Failed to clear all conversations:', error);
+      // Failed to clear all conversations:', error);
     }
   }
 
@@ -132,7 +133,7 @@ class ChatStorageService {
       const messages = await this.loadMessages(userId1, userId2);
       return messages.length;
     } catch (error) {
-      console.error('Failed to get message count:', error);
+      // Failed to get message count:', error);
       return 0;
     }
   }

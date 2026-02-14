@@ -1,5 +1,12 @@
 import { Platform } from 'react-native';
-import NearbyConnections from 'expo-nearby-connections';
+
+// Guard import - expo-nearby-connections may not be installed/linked
+let NearbyConnections: typeof import('expo-nearby-connections').default | null = null;
+try {
+  NearbyConnections = require('expo-nearby-connections').default;
+} catch {
+  // P2P not available - will operate in online-only mode
+}
 
 export interface P2PPeer {
   id: string;
@@ -34,7 +41,7 @@ class P2PManager {
         // Request necessary permissions
         await this.requestPermissions();
       } catch (error) {
-        console.error('P2P initialization failed:', error);
+        // P2P error: ('P2P initialization failed:', error);
       }
     }
   }
@@ -43,7 +50,7 @@ class P2PManager {
     // Platform-specific permission handling
     // Android: BLUETOOTH, BLUETOOTH_ADMIN, ACCESS_FINE_LOCATION
     // iOS: Handled by Multipeer Connectivity framework
-    console.log('Requesting P2P permissions...');
+    // P2P log: ('Requesting P2P permissions...');
   }
 
   async startAdvertising() {
@@ -53,12 +60,12 @@ class P2PManager {
       // Start advertising this device for nearby connections
       // This makes the device discoverable by others
       this.isAdvertising = true;
-      console.log('Started advertising as:', this.myName);
+      // P2P log: ('Started advertising as:', this.myName);
 
       // Note: Actual implementation would use NearbyConnections.startAdvertising
       // For MVP, we'll implement a simplified version
     } catch (error) {
-      console.error('Failed to start advertising:', error);
+      // P2P error: ('Failed to start advertising:', error);
       this.isAdvertising = false;
     }
   }
@@ -69,12 +76,12 @@ class P2PManager {
     try {
       // Start discovering nearby devices
       this.isDiscovering = true;
-      console.log('Started discovering nearby devices...');
+      // P2P log: ('Started discovering nearby devices...');
 
       // Note: Actual implementation would use NearbyConnections.startDiscovery
       // For MVP, we'll implement a simplified version
     } catch (error) {
-      console.error('Failed to start discovery:', error);
+      // P2P error: ('Failed to start discovery:', error);
       this.isDiscovering = false;
     }
   }
@@ -82,18 +89,18 @@ class P2PManager {
   async stopAdvertising() {
     if (!this.isAdvertising) return;
     this.isAdvertising = false;
-    console.log('Stopped advertising');
+    // P2P log: ('Stopped advertising');
   }
 
   async stopDiscovery() {
     if (!this.isDiscovering) return;
     this.isDiscovering = false;
-    console.log('Stopped discovery');
+    // P2P log: ('Stopped discovery');
   }
 
   async connectToPeer(peerId: string) {
     try {
-      console.log('Connecting to peer:', peerId);
+      // P2P log: ('Connecting to peer:', peerId);
       // Implement connection logic
       const peer = this.peers.get(peerId);
       if (peer) {
@@ -102,7 +109,7 @@ class P2PManager {
         this.notifyPeerListeners();
       }
     } catch (error) {
-      console.error('Failed to connect to peer:', error);
+      // P2P error: ('Failed to connect to peer:', error);
     }
   }
 
@@ -118,11 +125,11 @@ class P2PManager {
 
       // Send message to peer
       // Note: Actual implementation would send via NearbyConnections
-      console.log('Sending P2P message to:', peerId);
+      // P2P log: ('Sending P2P message to:', peerId);
 
       return p2pMessage;
     } catch (error) {
-      console.error('Failed to send P2P message:', error);
+      // P2P error: ('Failed to send P2P message:', error);
       throw error;
     }
   }
