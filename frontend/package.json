@@ -20,7 +20,7 @@
     "@react-navigation/native": "^7.1.6",
     "axios": "^1.13.2",
     "buffer": "^6.0.3",
-    "expo": "^54.0.32",
+    "expo": "^54.0.33",
     "expo-blur": "~14.1.5",
     "expo-constants": "~17.1.7",
     "expo-document-picker": "^14.0.8",
