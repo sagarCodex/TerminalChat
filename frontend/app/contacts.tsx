@@ -11,25 +11,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
-import { useSocket } from '../src/context/SocketContext';
+// import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 
 const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
-interface ContactUser {
-  _id: string;
-  username: string;
-  lastSeen: string;
-  publicKey?: string;
-}
-
 export default function ContactsScreen() {
-  const [users, setUsers] = useState<ContactUser[]>([]);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const { user, logout } = useAuth();
-  const { onlineUsers } = useSocket();
+  // const { onlineUsers } = useSocket(); // Temporarily disabled
+  const onlineUsers: string[] = []; // Temporary placeholder
   const router = useRouter();
   const params = useLocalSearchParams();
   
@@ -41,10 +35,10 @@ export default function ContactsScreen() {
     try {
       const response = await axios.get(`${EXPO_PUBLIC_BACKEND_URL}/api/users`);
       // Filter out current user
-      const filteredUsers = response.data.filter((u: ContactUser) => u._id !== user?.userId);
+      const filteredUsers = response.data.filter((u: any) => u._id !== user?.userId);
       setUsers(filteredUsers);
-    } catch (_error) {
-      // Failed to fetch users - list stays empty
+    } catch (error) {
+      console.error('Failed to fetch users:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -62,7 +56,7 @@ export default function ContactsScreen() {
     fetchUsers();
   };
 
-  const handleUserSelect = (selectedUser: ContactUser) => {
+  const handleUserSelect = (selectedUser: any) => {
     if (shareMode && chatUserId) {
       // Share mode: send contact back to chat
       router.push({
@@ -92,12 +86,12 @@ export default function ContactsScreen() {
     try {
       await logout();
       router.replace('/');
-    } catch (_error) {
-      // Logout error - navigate anyway
+    } catch (error) {
+      console.error('Logout error:', error);
     }
   };
 
-  const renderUser = ({ item }: { item: ContactUser }) => {
+  const renderUser = ({ item }: any) => {
     const isOnline = onlineUsers.includes(item._id);
 
     return (

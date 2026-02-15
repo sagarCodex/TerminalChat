@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,41 +16,25 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
-import { useSocket } from '../src/context/SocketContext';
 import { Ionicons } from '@expo/vector-icons';
 import { encryptMessage } from '../src/utils/crypto';
-import ChatStorageService, { MessageType, StoredMessage } from '../src/services/ChatStorageService';
+import ChatStorageService, { MessageType } from '../src/services/ChatStorageService';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
-import crypto from 'react-native-quick-crypto';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-/** Generate a unique message ID using CSPRNG */
-const generateMessageId = (): string => {
-  const bytes = crypto.randomBytes(12);
-  return Array.from(new Uint8Array(bytes))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-};
-
-interface PendingAttachment {
-  type: MessageType;
-  data: Record<string, unknown>;
-}
 
 export default function ChatScreen() {
   const params = useLocalSearchParams();
   const { userId, username } = params;
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState<StoredMessage[]>([]);
+  const [messages, setMessages] = useState<any[]>([]);
   const [cursorVisible, setCursorVisible] = useState(true);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [pendingAttachment, setPendingAttachment] = useState<PendingAttachment | null>(null);
+  const [pendingAttachment, setPendingAttachment] = useState<any>(null); // Store pending attachment
   const { user } = useAuth();
-  const { sendMessage: socketSendMessage, onMessageSent, offMessageSent, onPrivateMessage, offPrivateMessage, connected } = useSocket();
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
 
@@ -84,60 +68,17 @@ export default function ChatScreen() {
 
   const loadChatHistory = async () => {
     if (!user || !userId) return;
+    
     try {
       const storedMessages = await ChatStorageService.loadMessages(user.userId, userId as string);
       if (storedMessages.length > 0) {
         setMessages(storedMessages);
+        console.log(`Loaded ${storedMessages.length} messages from storage`);
       }
-    } catch (_error) {
-      // Silent fail - messages will be empty
+    } catch (error) {
+      console.error('Failed to load chat history:', error);
     }
   };
-
-  // Listen for real-time incoming messages from socket
-  useEffect(() => {
-    const handleIncoming = (msg: { id: string; senderId: string; recipientId: string; encryptedContent: string; ephemeralPublicKey: string; nonce: string; timestamp: number }) => {
-      if (msg.senderId === userId) {
-        const newMsg: StoredMessage = {
-          id: msg.id,
-          text: '[Encrypted]', // Will be decrypted by display layer
-          senderId: msg.senderId,
-          recipientId: msg.recipientId,
-          timestamp: msg.timestamp,
-          delivered: true,
-          encryptedContent: msg.encryptedContent,
-          ephemeralPublicKey: msg.ephemeralPublicKey,
-          nonce: msg.nonce,
-          messageType: 'text',
-        };
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === msg.id)) return prev;
-          return [...prev, newMsg];
-        });
-        if (user) {
-          ChatStorageService.addMessage(user.userId, userId as string, newMsg);
-        }
-      }
-    };
-
-    onPrivateMessage(handleIncoming);
-    return () => { offPrivateMessage(handleIncoming); };
-  }, [userId, user, onPrivateMessage, offPrivateMessage]);
-
-  // Listen for delivery confirmations from socket (real ACK, not fake timeout)
-  useEffect(() => {
-    const handleSent = (data: { id: string; timestamp: number }) => {
-      setMessages((prev) =>
-        prev.map((msg) => (msg.id === data.id ? { ...msg, delivered: true } : msg))
-      );
-      if (user) {
-        ChatStorageService.updateMessage(user.userId, userId as string, data.id, { delivered: true });
-      }
-    };
-
-    onMessageSent(handleSent);
-    return () => { offMessageSent(handleSent); };
-  }, [userId, user, onMessageSent, offMessageSent]);
 
   // Blinking cursor
   useEffect(() => {
@@ -153,31 +94,29 @@ export default function ChatScreen() {
     // Check if we have pending attachment
     if (pendingAttachment) {
       const { type, data } = pendingAttachment;
-      await handleSendMessage(type, data as Record<string, unknown>);
+      await sendMessage(type, data);
       setPendingAttachment(null);
       return;
     }
-
+    
     // Send text message
     if (!message.trim()) return;
-    await handleSendMessage('text');
+    await sendMessage('text');
   };
 
-  const handleSendMessage = async (messageType: MessageType = 'text', additionalData?: Record<string, unknown>) => {
-    if (!user) return;
+  const sendMessage = async (messageType: MessageType = 'text', additionalData?: any) => {
     try {
       const messageText = messageType === 'text' ? message.trim() : '';
-
-      // Encrypt the message content with real AES-256-GCM
+      
+      // Encrypt the message content
       const contentToEncrypt = messageType === 'text' ? messageText : JSON.stringify(additionalData);
-      const { encryptedContent, ephemeralPublicKey, nonce } = await encryptMessage(
+      const { encryptedContent, ephemeralPublicKey } = await encryptMessage(
         contentToEncrypt,
         userId as string
       );
 
-      const msgId = generateMessageId();
-      const newMessage: StoredMessage = {
-        id: msgId,
+      const newMessage = {
+        id: Date.now().toString(),
         text: messageText,
         senderId: user.userId,
         recipientId: userId as string,
@@ -185,30 +124,29 @@ export default function ChatScreen() {
         delivered: false,
         encryptedContent,
         ephemeralPublicKey,
-        nonce,
         messageType,
-        ...(additionalData as Partial<StoredMessage>),
+        ...additionalData,
       };
 
-      // Add to local messages immediately (optimistic UI)
+      // Add to local messages immediately
       setMessages((prev) => [...prev, newMessage]);
       setMessage('');
 
       // Save to local storage
       await ChatStorageService.addMessage(user.userId, userId as string, newMessage);
+      console.log('Message saved to local storage');
 
-      // Send via Socket.IO for real-time delivery
-      // Delivery confirmation will come back via 'message_sent' event
-      if (connected) {
-        socketSendMessage({
-          recipientId: userId as string,
-          encryptedContent,
-          ephemeralPublicKey,
-          nonce,
+      // Mark as delivered
+      setTimeout(async () => {
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))
+        );
+        await ChatStorageService.updateMessage(user.userId, userId as string, newMessage.id, {
+          delivered: true,
         });
-      }
-      // If offline, message stays in local storage with delivered=false
-    } catch (_error) {
+      }, 500);
+    } catch (error) {
+      console.error('Failed to send message:', error);
       Alert.alert('Error', 'Failed to send message. Please try again.');
     }
   };
@@ -250,7 +188,7 @@ export default function ChatScreen() {
         });
       }
     } catch (error) {
-      // Image picker error - user already alerted
+      console.error('Image picker error:', error);
       Alert.alert('Error', 'Failed to pick image');
     }
   };
@@ -296,12 +234,12 @@ export default function ChatScreen() {
             throw new Error('Failed to read file as base64');
           };
         } catch (readError) {
-          // File read error - user already alerted
+          console.error('Failed to read file:', readError);
           Alert.alert('Error', 'Failed to read file content');
         }
       }
     } catch (error) {
-      // File picker error - user already alerted
+      console.error('File picker error:', error);
       Alert.alert('Error', 'Failed to pick file');
     }
   };
@@ -320,8 +258,9 @@ export default function ChatScreen() {
             try {
               await ChatStorageService.clearConversation(user.userId, userId as string);
               setMessages([]);
-              // Chat cleared
-            } catch (_error) {
+              console.log('Chat history cleared');
+            } catch (error) {
+              console.error('Failed to clear chat:', error);
               Alert.alert('Error', 'Failed to clear chat history');
             }
           },

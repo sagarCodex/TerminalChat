@@ -22,7 +22,7 @@ class OfflineQueue {
         this.queue = JSON.parse(storedQueue);
       }
     } catch (error) {
-      // Failed to load offline queue:', error);
+      console.error('Failed to load offline queue:', error);
     }
   }
 
@@ -67,7 +67,7 @@ class OfflineQueue {
     try {
       await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(this.queue));
     } catch (error) {
-      // Failed to save offline queue:', error);
+      console.error('Failed to save offline queue:', error);
     }
   }
 

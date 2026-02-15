@@ -28,11 +28,10 @@ next-env.d.ts
 # Production builds
 /build
 dist/
+dist
 
-# Environment files
-*.env
-*.env.*
-!*.env.example
+# Environment files (comprehensive coverage)
+
 *token.json*
 *credentials.json*
 
@@ -76,7 +75,13 @@ agenthub/agents/youtube/db
 
 # Build caches
 .cache/
-.metro-cache/
 
 # Mobile development
-android-sdk/
+android-sdk/ -e 
+# Environment files
+*.env
+*.env.*
+-e 
+# Environment files
+*.env
+*.env.*

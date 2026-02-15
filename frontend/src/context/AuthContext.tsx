@@ -1,12 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
-import {
-  generateKeyPair,
-  saveKeysSecurely,
-  loadKeysSecurely,
-  KeyPair,
-} from '../utils/crypto';
+import { generateKeyPair } from '../utils/crypto';
 
 const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -15,7 +10,6 @@ interface User {
   username: string;
   publicKey: string;
   signingKey: string;
-  token: string;
 }
 
 interface AuthContextType {
@@ -36,28 +30,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loadUser();
   }, []);
 
-  // Set up axios interceptor to include JWT token on all requests
-  useEffect(() => {
-    const interceptor = axios.interceptors.request.use((config) => {
-      if (user?.token) {
-        config.headers.Authorization = `Bearer ${user.token}`;
-      }
-      return config;
-    });
-
-    return () => {
-      axios.interceptors.request.eject(interceptor);
-    };
-  }, [user?.token]);
-
   const loadUser = async () => {
     try {
       const userData = await AsyncStorage.getItem('user');
       if (userData) {
-        const parsed = JSON.parse(userData) as User;
-        setUser(parsed);
+        setUser(JSON.parse(userData));
       }
-    } catch (_error) {
+    } catch (error) {
       // Failed to load user - continue with null user
     } finally {
       setLoading(false);
@@ -66,21 +45,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (username: string, password: string, isRegister: boolean = false) => {
     try {
-      // Generate or load keypair from secure storage (OS keychain)
-      let keys: KeyPair | null = await loadKeysSecurely();
+      // Generate keypair if not exists
+      let keys = await AsyncStorage.getItem('keys');
       if (!keys) {
-        keys = await generateKeyPair();
-        await saveKeysSecurely(keys);
+        const newKeys = await generateKeyPair();
+        await AsyncStorage.setItem('keys', JSON.stringify(newKeys));
+        keys = JSON.stringify(newKeys);
       }
+
+      const parsedKeys = JSON.parse(keys);
 
       // Choose endpoint based on mode
       const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
-      const payload = isRegister
+      const payload = isRegister 
         ? {
             username,
             password,
-            publicKey: keys.publicKey,
-            signingKey: keys.signingPublicKey,
+            publicKey: parsedKeys.publicKey,
+            signingKey: parsedKeys.signingPublicKey,
           }
         : {
             username,
@@ -92,34 +74,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const userData: User = {
         userId: response.data.userId,
         username,
-        publicKey: keys.publicKey,
-        signingKey: keys.signingPublicKey,
-        token: response.data.token,
+        publicKey: parsedKeys.publicKey,
+        signingKey: parsedKeys.signingPublicKey,
       };
 
       await AsyncStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
-    } catch (error: unknown) {
-      const axiosError = error as { response?: { status?: number; data?: { detail?: string } } };
-      if (axiosError.response?.status === 401) {
+    } catch (error: any) {
+      // Clean error handling without console logs
+      if (error.response?.status === 401) {
         throw new Error('Invalid username or password');
-      } else if (axiosError.response?.status === 400) {
-        throw new Error(axiosError.response?.data?.detail || 'Username already exists');
-      } else if (axiosError.response?.status === 429) {
-        throw new Error('Too many attempts. Please try again later.');
+      } else if (error.response?.status === 400) {
+        throw new Error(error.response?.data?.detail || 'Username already exists');
       }
-      throw new Error(axiosError.response?.data?.detail || 'Authentication failed');
+      throw new Error(error.response?.data?.detail || 'Authentication failed');
     }
   };
 
   const logout = async () => {
     try {
       await AsyncStorage.removeItem('user');
-      // Keep encryption keys in SecureStore so user can decrypt
-      // old messages if they log back in on the same device.
+      // Keep keys for next login
       setUser(null);
-    } catch (_error) {
-      setUser(null);
+    } catch (error) {
+      // Logout failed - continue anyway
     }
   };
 
