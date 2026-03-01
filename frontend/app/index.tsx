@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Animated,
   Alert,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -22,8 +23,17 @@ export default function LoginScreen() {
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [cursorVisible, setCursorVisible] = useState(true);
+  const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+  const [errorMessage, setErrorMessage] = useState('');
   const { user, login } = useAuth();
   const router = useRouter();
+
+  // Refs for input navigation
+  const passwordRef = useRef<TextInput>(null);
+
+  // Animated values
+  const errorOpacity = useRef(new Animated.Value(0)).current;
+  const buttonScale = useRef(new Animated.Value(1)).current;
 
   // Blinking cursor effect
   useEffect(() => {
@@ -40,23 +50,51 @@ export default function LoginScreen() {
     }
   }, [user]);
 
+  // Animate error message in/out
+  useEffect(() => {
+    if (errorMessage) {
+      Animated.timing(errorOpacity, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+      // Auto-dismiss after 5 seconds
+      const timer = setTimeout(() => setErrorMessage(''), 5000);
+      return () => clearTimeout(timer);
+    } else {
+      Animated.timing(errorOpacity, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [errorMessage]);
+
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
-      Alert.alert('Error', 'Please enter both username and password');
+      setErrorMessage('Please enter both username and password');
       return;
     }
 
     setLoading(true);
+    setErrorMessage('');
     try {
       await login(username.trim(), password.trim(), isRegisterMode);
-      // Navigation will happen via useEffect above
     } catch (error: any) {
-      // Only show user-friendly alert, don't log to console in production
-      Alert.alert('Error', error.message || 'Authentication failed. Please try again.');
+      setErrorMessage(error.message || 'Authentication failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
+
+  const animateButtonPress = () => {
+    Animated.sequence([
+      Animated.timing(buttonScale, { toValue: 0.96, duration: 80, useNativeDriver: true }),
+      Animated.timing(buttonScale, { toValue: 1, duration: 80, useNativeDriver: true }),
+    ]).start();
+  };
+
+  const isButtonDisabled = loading || !username.trim() || !password.trim();
 
   return (
     <SafeAreaView style={styles.container}>
@@ -78,10 +116,10 @@ export default function LoginScreen() {
           {/* ASCII Art Banner */}
           <View style={styles.banner}>
             <Text style={styles.ascii}>
-              {`╔════════════════════════════╗
-║   TERMINAL CHAT SYSTEM   ║
-║    Secure • Private      ║
-╚════════════════════════════╝`}
+              {`╔══════════════════════════════╗
+║   TERMINAL CHAT SYSTEM       ║
+║   Secure • Private           ║
+╚══════════════════════════════╝`}
             </Text>
           </View>
 
@@ -93,80 +131,130 @@ export default function LoginScreen() {
             </Text>
             <Text style={styles.systemText}>
               <Text style={styles.prompt}>system@terminal:~$ </Text>
-              E2E encrypted • Password protected
+              E2E encrypted {'\u2022'} Password protected
             </Text>
           </View>
 
+          {/* Error Message */}
+          {errorMessage ? (
+            <Animated.View style={[styles.errorContainer, { opacity: errorOpacity }]}>
+              <Text style={styles.errorPrefix}>[ERROR] </Text>
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </Animated.View>
+          ) : null}
+
           {/* Login Form */}
           <View style={styles.inputSection}>
-            <View style={styles.inputRow}>
-              <Text style={styles.inputPrompt}>username@terminal:~$ </Text>
+            <View style={[
+              styles.inputRow,
+              focusedField === 'username' && styles.inputRowFocused,
+            ]}>
+              <Text style={styles.inputPrompt}>user:~$ </Text>
               <TextInput
                 style={styles.input}
                 value={username}
-                onChangeText={setUsername}
+                onChangeText={(text) => { setUsername(text); setErrorMessage(''); }}
                 placeholder="enter_username"
-                placeholderTextColor="#006400"
+                placeholderTextColor="#004400"
                 autoCapitalize="none"
                 autoCorrect={false}
                 editable={!loading}
+                onFocus={() => setFocusedField('username')}
+                onBlur={() => setFocusedField(null)}
+                returnKeyType="next"
+                onSubmitEditing={() => passwordRef.current?.focus()}
               />
             </View>
-            <View style={[styles.inputRow, { marginTop: 12 }]}>
-              <Text style={styles.inputPrompt}>password@terminal:~$ </Text>
+            <View style={[
+              styles.inputRow,
+              { marginTop: 12 },
+              focusedField === 'password' && styles.inputRowFocused,
+            ]}>
+              <Text style={styles.inputPrompt}>pass:~$ </Text>
               <TextInput
+                ref={passwordRef}
                 style={styles.input}
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={(text) => { setPassword(text); setErrorMessage(''); }}
                 placeholder="enter_password"
-                placeholderTextColor="#006400"
+                placeholderTextColor="#004400"
                 secureTextEntry
                 autoCapitalize="none"
                 autoCorrect={false}
                 onSubmitEditing={handleLogin}
                 editable={!loading}
+                onFocus={() => setFocusedField('password')}
+                onBlur={() => setFocusedField(null)}
               />
-              {!loading && !password && (
-                <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>▊</Text>
+              {!loading && !password && focusedField !== 'password' && (
+                <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>{'\u2588'}</Text>
               )}
             </View>
           </View>
 
           {/* Login/Register Button */}
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={handleLogin}
-            disabled={loading || !username.trim() || !password.trim()}
-          >
-            {loading ? (
-              <ActivityIndicator color="#00FF00" />
-            ) : (
-              <>
-                <Ionicons name="log-in-outline" size={20} color="#00FF00" />
-                <Text style={styles.buttonText}> [{isRegisterMode ? 'REGISTER' : 'LOGIN'}]</Text>
-              </>
-            )}
-          </TouchableOpacity>
+          <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.button,
+                isButtonDisabled && styles.buttonDisabled,
+                pressed && !isButtonDisabled && styles.buttonPressed,
+              ]}
+              onPress={() => {
+                animateButtonPress();
+                handleLogin();
+              }}
+              disabled={isButtonDisabled}
+            >
+              {loading ? (
+                <ActivityIndicator color="#00FF00" size="small" />
+              ) : (
+                <>
+                  <Ionicons
+                    name={isRegisterMode ? 'person-add-outline' : 'log-in-outline'}
+                    size={18}
+                    color={isButtonDisabled ? '#333333' : '#00FF00'}
+                  />
+                  <Text style={[
+                    styles.buttonText,
+                    isButtonDisabled && styles.buttonTextDisabled,
+                  ]}>
+                    {' '}[{isRegisterMode ? 'REGISTER' : 'LOGIN'}]
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </Animated.View>
 
           {/* Toggle Mode Link */}
-          <TouchableOpacity 
-            style={styles.toggleButton}
-            onPress={() => setIsRegisterMode(!isRegisterMode)}
+          <Pressable
+            style={({ pressed }) => [
+              styles.toggleButton,
+              pressed && styles.toggleButtonPressed,
+            ]}
+            onPress={() => {
+              setIsRegisterMode(!isRegisterMode);
+              setErrorMessage('');
+            }}
             disabled={loading}
           >
             <Text style={styles.toggleText}>
-              {isRegisterMode 
-                ? '> Already have an account? Login' 
+              {isRegisterMode
+                ? '> Already have an account? Login'
                 : '> New user? Create account'}
             </Text>
-          </TouchableOpacity>
+          </Pressable>
 
           {/* Footer */}
           <View style={styles.footer}>
             <Text style={styles.footerText}>
-              {isRegisterMode ? 'Create account with username + password' : 'Enter your credentials to login'}
+              {isRegisterMode
+                ? 'Username: 3-30 chars (letters, numbers, _)'
+                : 'Enter your credentials to login'}
             </Text>
-            <Text style={styles.footerText}>Passwords are securely hashed with bcrypt</Text>
+            <Text style={styles.footerText}>
+              <Ionicons name="lock-closed" size={10} color="#444444" /> Passwords hashed with bcrypt
+            </Text>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -184,14 +272,15 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    padding: 16,
+    padding: 20,
+    justifyContent: 'center',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#00FF00',
+    borderBottomColor: '#003300',
     marginBottom: 24,
   },
   headerDots: {
@@ -208,27 +297,57 @@ const styles = StyleSheet.create({
     fontFamily: 'SpaceMono',
     fontSize: 14,
     color: '#00FF00',
+    letterSpacing: 1,
   },
   banner: {
     marginBottom: 24,
+    alignItems: 'center',
   },
   ascii: {
     fontFamily: 'SpaceMono',
-    fontSize: 12,
+    fontSize: 13,
     color: '#00FF00',
-    lineHeight: 18,
+    lineHeight: 20,
+    textShadowColor: 'rgba(0, 255, 0, 0.3)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
   terminalSection: {
-    marginBottom: 32,
+    marginBottom: 24,
+    paddingLeft: 4,
   },
   systemText: {
     fontFamily: 'SpaceMono',
     fontSize: 13,
-    color: '#FFFFFF',
-    marginBottom: 8,
+    color: '#CCCCCC',
+    marginBottom: 6,
+    lineHeight: 20,
   },
   prompt: {
     color: '#00FF00',
+    fontWeight: 'bold',
+  },
+  errorContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 50, 50, 0.1)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#FF3333',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 16,
+  },
+  errorPrefix: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#FF3333',
+    fontWeight: 'bold',
+  },
+  errorText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#FF6666',
+    flex: 1,
   },
   inputSection: {
     marginBottom: 24,
@@ -237,28 +356,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#00FF00',
-    padding: 12,
+    borderColor: '#003300',
+    borderRadius: 4,
+    padding: 14,
     backgroundColor: '#001100',
+  },
+  inputRowFocused: {
+    borderColor: '#00FF00',
+    backgroundColor: '#001a00',
+    shadowColor: '#00FF00',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
   },
   inputPrompt: {
     fontFamily: 'SpaceMono',
     fontSize: 13,
-    color: '#00FF00',
+    color: '#00AA00',
   },
   input: {
     flex: 1,
     fontFamily: 'SpaceMono',
-    fontSize: 13,
+    fontSize: 14,
     color: '#00FF00',
     paddingVertical: 0,
-    marginLeft: 8,
+    marginLeft: 4,
   },
   cursor: {
     fontFamily: 'SpaceMono',
-    fontSize: 13,
+    fontSize: 14,
     color: '#00FF00',
-    marginLeft: 4,
+    marginLeft: 2,
   },
   button: {
     flexDirection: 'row',
@@ -266,37 +395,58 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: '#00FF00',
-    padding: 16,
-    backgroundColor: '#001100',
+    borderRadius: 4,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    backgroundColor: 'rgba(0, 255, 0, 0.05)',
+    minHeight: 52,
+  },
+  buttonPressed: {
+    backgroundColor: 'rgba(0, 255, 0, 0.15)',
+    borderColor: '#00CC00',
   },
   buttonDisabled: {
-    opacity: 0.5,
+    borderColor: '#222222',
+    backgroundColor: '#0a0a0a',
+    opacity: 0.6,
   },
   buttonText: {
     fontFamily: 'SpaceMono',
-    fontSize: 14,
+    fontSize: 15,
     color: '#00FF00',
     fontWeight: 'bold',
+    letterSpacing: 1,
+  },
+  buttonTextDisabled: {
+    color: '#333333',
   },
   toggleButton: {
     marginTop: 16,
-    padding: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     alignItems: 'center',
+  },
+  toggleButtonPressed: {
+    backgroundColor: 'rgba(0, 255, 0, 0.05)',
   },
   toggleText: {
     fontFamily: 'SpaceMono',
     fontSize: 12,
-    color: '#00FF00',
+    color: '#00AA00',
     textDecorationLine: 'underline',
   },
   footer: {
     marginTop: 32,
-    gap: 8,
+    gap: 6,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#111111',
   },
   footerText: {
     fontFamily: 'SpaceMono',
     fontSize: 11,
-    color: '#666666',
+    color: '#444444',
     textAlign: 'center',
+    lineHeight: 16,
   },
 });

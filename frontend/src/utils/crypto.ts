@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { Buffer } from 'buffer';
 
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
 
 // Simplified crypto utils for MVP
 // Using basic base64 encoding (will be replaced with libsodium in next iteration)

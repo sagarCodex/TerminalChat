@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-// import { SocketProvider } from '../src/context/SocketContext'; // Temporarily disabled
+import { SocketProvider } from '../src/context/SocketContext';
 import { AuthProvider } from '../src/context/AuthContext';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -27,7 +27,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        {/* <SocketProvider> Temporarily disabled */}
+        <SocketProvider>
           <StatusBar style="light" />
           <Stack
             screenOptions={{
@@ -39,7 +39,7 @@ export default function RootLayout() {
             <Stack.Screen name="chat" />
             <Stack.Screen name="contacts" />
           </Stack>
-        {/* </SocketProvider> */}
+        </SocketProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

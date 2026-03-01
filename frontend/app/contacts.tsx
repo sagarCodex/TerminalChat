@@ -3,30 +3,29 @@ import {
   View,
   Text,
   FlatList,
-  TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
-// import { useSocket } from '../src/context/SocketContext'; // Temporarily disabled
+import { useSocket } from '../src/context/SocketContext';
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
 
 export default function ContactsScreen() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const { user, logout } = useAuth();
-  // const { onlineUsers } = useSocket(); // Temporarily disabled
-  const onlineUsers: string[] = []; // Temporary placeholder
+  const { onlineUsers } = useSocket();
   const router = useRouter();
   const params = useLocalSearchParams();
-  
+
   // Check if we're in share mode
   const shareMode = params.shareMode === 'true';
   const chatUserId = params.chatUserId as string;
@@ -34,7 +33,6 @@ export default function ContactsScreen() {
   const fetchUsers = async () => {
     try {
       const response = await axios.get(`${EXPO_PUBLIC_BACKEND_URL}/api/users`);
-      // Filter out current user
       const filteredUsers = response.data.filter((u: any) => u._id !== user?.userId);
       setUsers(filteredUsers);
     } catch (error) {
@@ -58,7 +56,6 @@ export default function ContactsScreen() {
 
   const handleUserSelect = (selectedUser: any) => {
     if (shareMode && chatUserId) {
-      // Share mode: send contact back to chat
       router.push({
         pathname: '/chat',
         params: {
@@ -71,7 +68,6 @@ export default function ContactsScreen() {
         },
       });
     } else {
-      // Normal mode: open chat with selected user
       router.push({
         pathname: '/chat',
         params: {
@@ -91,17 +87,33 @@ export default function ContactsScreen() {
     }
   };
 
+  const onlineCount = onlineUsers.length;
+
   const renderUser = ({ item }: any) => {
     const isOnline = onlineUsers.includes(item._id);
 
     return (
-      <TouchableOpacity style={styles.userItem} onPress={() => handleUserSelect(item)}>
+      <Pressable
+        style={({ pressed }) => [
+          styles.userItem,
+          pressed && styles.userItemPressed,
+        ]}
+        onPress={() => handleUserSelect(item)}
+      >
         <View style={styles.userInfo}>
-          <View style={[styles.statusDot, { backgroundColor: isOnline ? '#00FF00' : '#666666' }]} />
-          <Text style={styles.username}>{item.username}</Text>
+          <View style={[
+            styles.statusDot,
+            isOnline ? styles.statusOnline : styles.statusOffline,
+          ]} />
+          <View>
+            <Text style={styles.username}>{item.username}</Text>
+            <Text style={styles.userStatus}>
+              {isOnline ? 'online' : 'offline'}
+            </Text>
+          </View>
         </View>
-        <Ionicons name="chevron-forward" size={20} color="#00FF00" />
-      </TouchableOpacity>
+        <Ionicons name="chevron-forward" size={18} color="#004400" />
+      </Pressable>
     );
   };
 
@@ -110,7 +122,7 @@ export default function ContactsScreen() {
       <SafeAreaView style={styles.container}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#00FF00" />
-          <Text style={styles.loadingText}>Loading contacts...</Text>
+          <Text style={styles.loadingText}>Fetching contacts...</Text>
         </View>
       </SafeAreaView>
     );
@@ -122,25 +134,44 @@ export default function ContactsScreen() {
       <View style={styles.header}>
         {shareMode ? (
           <>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-              <Ionicons name="arrow-back" size={24} color="#00FF00" />
-            </TouchableOpacity>
-            <View>
-              <Text style={styles.headerTitle}>SELECT CONTACT TO SHARE</Text>
-              <Text style={styles.headerSubtitle}>Tap a contact to share in chat</Text>
+            <Pressable
+              onPress={() => router.back()}
+              style={({ pressed }) => [
+                styles.backButton,
+                pressed && styles.backButtonPressed,
+              ]}
+            >
+              <Ionicons name="arrow-back" size={22} color="#00FF00" />
+            </Pressable>
+            <View style={styles.headerContent}>
+              <Text style={styles.headerTitle}>SELECT CONTACT</Text>
+              <Text style={styles.headerSubtitle}>Tap a contact to share</Text>
             </View>
           </>
         ) : (
           <>
-            <View>
+            <View style={styles.headerContent}>
               <Text style={styles.headerTitle}>TERMINAL CHAT</Text>
               <Text style={styles.headerSubtitle}>
-                {user?.username}@terminal ~ online: {onlineUsers.length}
+                {user?.username}@terminal
               </Text>
             </View>
-            <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
-              <Ionicons name="log-out-outline" size={24} color="#FF5F56" />
-            </TouchableOpacity>
+            <View style={styles.headerRight}>
+              <View style={styles.onlineBadge}>
+                <View style={styles.onlineBadgeDot} />
+                <Text style={styles.onlineBadgeText}>{onlineCount}</Text>
+              </View>
+              <Pressable
+                onPress={handleLogout}
+                style={({ pressed }) => [
+                  styles.logoutButton,
+                  pressed && styles.logoutButtonPressed,
+                ]}
+              >
+                <Ionicons name="log-out-outline" size={20} color="#FF5F56" />
+                <Text style={styles.logoutText}>exit</Text>
+              </Pressable>
+            </View>
           </>
         )}
       </View>
@@ -148,8 +179,8 @@ export default function ContactsScreen() {
       {/* Contacts List */}
       <View style={styles.content}>
         <Text style={styles.sectionTitle}>
-          <Text style={styles.prompt}>system@terminal:~$ </Text>
-          ls /users/online
+          <Text style={styles.prompt}>~$ </Text>
+          ls /users ({users.length} found)
         </Text>
 
         <FlatList
@@ -166,8 +197,12 @@ export default function ContactsScreen() {
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
+              <Ionicons name="people-outline" size={48} color="#222222" />
               <Text style={styles.emptyText}>No other users found</Text>
-              <Text style={styles.emptySubtext}>Pull down to refresh</Text>
+              <Text style={styles.emptySubtext}>
+                {'>'} Pull down to refresh{'\n'}
+                {'>'} Ask someone to register
+              </Text>
             </View>
           }
         />
@@ -175,7 +210,9 @@ export default function ContactsScreen() {
 
       {/* Footer */}
       <View style={styles.footer}>
-        <Text style={styles.footerText}>Tap user to start encrypted chat</Text>
+        <Text style={styles.footerText}>
+          <Ionicons name="lock-closed" size={10} color="#333333" /> Tap user to start encrypted chat
+        </Text>
       </View>
     </SafeAreaView>
   );
@@ -194,35 +231,87 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontFamily: 'SpaceMono',
-    fontSize: 14,
-    color: '#00FF00',
+    fontSize: 13,
+    color: '#00AA00',
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#00FF00',
+    borderBottomColor: '#003300',
+  },
+  headerContent: {
+    flex: 1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   headerTitle: {
     fontFamily: 'SpaceMono',
     fontSize: 16,
     color: '#00FF00',
     fontWeight: 'bold',
+    letterSpacing: 1,
   },
   headerSubtitle: {
     fontFamily: 'SpaceMono',
     fontSize: 11,
-    color: '#FFFFFF',
+    color: '#888888',
     marginTop: 4,
   },
+  onlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0, 255, 0, 0.08)',
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#003300',
+  },
+  onlineBadgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#00FF00',
+  },
+  onlineBadgeText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#00FF00',
+    fontWeight: 'bold',
+  },
   logoutButton: {
-    padding: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#331111',
+  },
+  logoutButtonPressed: {
+    backgroundColor: 'rgba(255, 95, 86, 0.1)',
+  },
+  logoutText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 11,
+    color: '#FF5F56',
   },
   backButton: {
-    padding: 4,
-    marginRight: 12,
+    padding: 10,
+    marginRight: 8,
+    borderRadius: 4,
+  },
+  backButtonPressed: {
+    backgroundColor: 'rgba(0, 255, 0, 0.1)',
   },
   content: {
     flex: 1,
@@ -230,64 +319,91 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontFamily: 'SpaceMono',
-    fontSize: 13,
-    color: '#FFFFFF',
-    marginBottom: 16,
+    fontSize: 12,
+    color: '#888888',
+    marginBottom: 12,
   },
   prompt: {
     color: '#00FF00',
+    fontWeight: 'bold',
   },
   listContainer: {
-    gap: 8,
+    gap: 6,
   },
   userItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#00FF00',
-    padding: 16,
-    backgroundColor: '#001100',
+    borderLeftWidth: 3,
+    borderLeftColor: '#003300',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    backgroundColor: '#0a0a0a',
+    borderRadius: 4,
+  },
+  userItemPressed: {
+    backgroundColor: '#001a00',
+    borderLeftColor: '#00FF00',
   },
   userInfo: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
   },
   statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  statusOnline: {
+    backgroundColor: '#00FF00',
+    shadowColor: '#00FF00',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  statusOffline: {
+    backgroundColor: '#333333',
   },
   username: {
     fontFamily: 'SpaceMono',
     fontSize: 14,
     color: '#00FF00',
   },
+  userStatus: {
+    fontFamily: 'SpaceMono',
+    fontSize: 10,
+    color: '#555555',
+    marginTop: 2,
+  },
   emptyContainer: {
     alignItems: 'center',
-    paddingVertical: 48,
-    gap: 8,
+    paddingVertical: 56,
+    gap: 12,
   },
   emptyText: {
     fontFamily: 'SpaceMono',
     fontSize: 14,
-    color: '#666666',
+    color: '#444444',
   },
   emptySubtext: {
     fontFamily: 'SpaceMono',
-    fontSize: 12,
-    color: '#444444',
+    fontSize: 11,
+    color: '#333333',
+    textAlign: 'center',
+    lineHeight: 18,
   },
   footer: {
-    padding: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderTopWidth: 1,
-    borderTopColor: '#00FF00',
+    borderTopColor: '#111111',
   },
   footerText: {
     fontFamily: 'SpaceMono',
     fontSize: 11,
-    color: '#666666',
+    color: '#333333',
     textAlign: 'center',
   },
 });

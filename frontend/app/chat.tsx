@@ -12,12 +12,15 @@ import {
   Image,
   Modal,
   Dimensions,
+  Pressable,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
+import { useSocket } from '../src/context/SocketContext';
 import { Ionicons } from '@expo/vector-icons';
-import { encryptMessage } from '../src/utils/crypto';
+import { encryptMessage, decryptMessage } from '../src/utils/crypto';
 import ChatStorageService, { MessageType } from '../src/services/ChatStorageService';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -33,25 +36,28 @@ export default function ChatScreen() {
   const [cursorVisible, setCursorVisible] = useState(true);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [pendingAttachment, setPendingAttachment] = useState<any>(null); // Store pending attachment
+  const [pendingAttachment, setPendingAttachment] = useState<any>(null);
+  const [inputFocused, setInputFocused] = useState(false);
   const { user } = useAuth();
+  const { socket, connected, sendMessage: socketSendMessage } = useSocket();
   const router = useRouter();
   const flatListRef = useRef<FlatList>(null);
+
+  // Animated values for attachment menu
+  const menuSlide = useRef(new Animated.Value(0)).current;
 
   // Check if we're returning with a shared contact
   useEffect(() => {
     if (params.shareContact === 'true' && params.contactUserId) {
-      // Set as pending attachment instead of auto-sending
       setPendingAttachment({
         type: 'contact',
         data: {
-          text: `👤 ${params.contactUsername}`,
+          text: `\u{1F464} ${params.contactUsername}`,
           contactUserId: params.contactUserId,
           contactUsername: params.contactUsername,
           contactPublicKey: params.contactPublicKey || '',
         },
       });
-      // Clear the params
       router.setParams({
         shareContact: undefined,
         contactUserId: undefined,
@@ -68,12 +74,10 @@ export default function ChatScreen() {
 
   const loadChatHistory = async () => {
     if (!user || !userId) return;
-    
     try {
       const storedMessages = await ChatStorageService.loadMessages(user.userId, userId as string);
       if (storedMessages.length > 0) {
         setMessages(storedMessages);
-        console.log(`Loaded ${storedMessages.length} messages from storage`);
       }
     } catch (error) {
       console.error('Failed to load chat history:', error);
@@ -88,18 +92,78 @@ export default function ChatScreen() {
     return () => clearInterval(interval);
   }, []);
 
+  // Animate attachment menu
+  useEffect(() => {
+    Animated.timing(menuSlide, {
+      toValue: showAttachMenu ? 1 : 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  }, [showAttachMenu]);
+
+  // Listen for incoming messages and delivery confirmations via Socket.IO
+  useEffect(() => {
+    if (!socket || !user) return;
+
+    const handleIncomingMessage = async (data: any) => {
+      if (data.senderId === userId || data.recipientId === userId) {
+        let plainText = data.encryptedContent || '';
+        try {
+          plainText = await decryptMessage(
+            data.encryptedContent,
+            data.ephemeralPublicKey,
+            data.senderId
+          );
+        } catch {
+          // Fallback to raw content if decryption fails
+        }
+
+        const incomingMsg = {
+          id: data.id,
+          text: plainText,
+          senderId: data.senderId,
+          recipientId: data.recipientId,
+          timestamp: data.timestamp,
+          delivered: true,
+          encryptedContent: data.encryptedContent,
+          ephemeralPublicKey: data.ephemeralPublicKey,
+          messageType: 'text' as MessageType,
+        };
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === incomingMsg.id)) return prev;
+          return [...prev, incomingMsg];
+        });
+        await ChatStorageService.addMessage(user.userId, userId as string, incomingMsg);
+      }
+    };
+
+    const handleMessageSent = async (data: { id: string; clientId?: string }) => {
+      const matchId = data.clientId || data.id;
+      setMessages((prev) =>
+        prev.map((msg) => (msg.id === matchId ? { ...msg, delivered: true } : msg))
+      );
+      await ChatStorageService.updateMessage(user.userId, userId as string, matchId, {
+        delivered: true,
+      });
+    };
+
+    socket.on('private_message', handleIncomingMessage);
+    socket.on('message_sent', handleMessageSent);
+
+    return () => {
+      socket.off('private_message', handleIncomingMessage);
+      socket.off('message_sent', handleMessageSent);
+    };
+  }, [socket, user, userId]);
+
   const handleSend = async () => {
     if (!user) return;
-    
-    // Check if we have pending attachment
     if (pendingAttachment) {
       const { type, data } = pendingAttachment;
       await sendMessage(type, data);
       setPendingAttachment(null);
       return;
     }
-    
-    // Send text message
     if (!message.trim()) return;
     await sendMessage('text');
   };
@@ -107,8 +171,6 @@ export default function ChatScreen() {
   const sendMessage = async (messageType: MessageType = 'text', additionalData?: any) => {
     try {
       const messageText = messageType === 'text' ? message.trim() : '';
-      
-      // Encrypt the message content
       const contentToEncrypt = messageType === 'text' ? messageText : JSON.stringify(additionalData);
       const { encryptedContent, ephemeralPublicKey } = await encryptMessage(
         contentToEncrypt,
@@ -128,23 +190,18 @@ export default function ChatScreen() {
         ...additionalData,
       };
 
-      // Add to local messages immediately
       setMessages((prev) => [...prev, newMessage]);
       setMessage('');
-
-      // Save to local storage
       await ChatStorageService.addMessage(user.userId, userId as string, newMessage);
-      console.log('Message saved to local storage');
 
-      // Mark as delivered
-      setTimeout(async () => {
-        setMessages((prev) =>
-          prev.map((msg) => (msg.id === newMessage.id ? { ...msg, delivered: true } : msg))
-        );
-        await ChatStorageService.updateMessage(user.userId, userId as string, newMessage.id, {
-          delivered: true,
+      if (connected) {
+        socketSendMessage({
+          clientId: newMessage.id,
+          recipientId: userId as string,
+          encryptedContent,
+          ephemeralPublicKey,
         });
-      }, 500);
+      }
     } catch (error) {
       console.error('Failed to send message:', error);
       Alert.alert('Error', 'Failed to send message. Please try again.');
@@ -153,9 +210,8 @@ export default function ChatScreen() {
 
   const handleImagePick = async (fromCamera: boolean) => {
     setShowAttachMenu(false);
-    
     try {
-      const permission = fromCamera 
+      const permission = fromCamera
         ? await ImagePicker.requestCameraPermissionsAsync()
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
@@ -165,23 +221,14 @@ export default function ChatScreen() {
       }
 
       const result = fromCamera
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            base64: true,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            base64: true,
-          });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
 
       if (!result.canceled && result.assets[0].base64) {
-        // Set as pending attachment instead of auto-sending
         setPendingAttachment({
           type: 'image',
           data: {
-            text: '📷 Image',
+            text: '\u{1F4F7} Image',
             imageBase64: result.assets[0].base64,
             imageUri: result.assets[0].uri,
           },
@@ -195,7 +242,6 @@ export default function ChatScreen() {
 
   const handleFilePick = async () => {
     setShowAttachMenu(false);
-    
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: '*/*',
@@ -204,25 +250,18 @@ export default function ChatScreen() {
 
       if (!result.canceled && result.assets[0]) {
         const file = result.assets[0];
-        
         try {
-          // Use fetch to read file content as base64
           const response = await fetch(file.uri);
           const blob = await response.blob();
-          
-          // Convert blob to base64
           const reader = new FileReader();
           reader.readAsDataURL(blob);
           reader.onloadend = () => {
             const base64data = reader.result as string;
-            // Remove the data URL prefix (e.g., "data:application/pdf;base64,")
             const fileBase64 = base64data.split(',')[1];
-
-            // Set as pending attachment
             setPendingAttachment({
               type: 'file',
               data: {
-                text: `📄 ${file.name}`,
+                text: `\u{1F4C4} ${file.name}`,
                 fileName: file.name,
                 fileSize: file.size || 0,
                 fileType: file.mimeType,
@@ -230,9 +269,7 @@ export default function ChatScreen() {
               },
             });
           };
-          reader.onerror = () => {
-            throw new Error('Failed to read file as base64');
-          };
+          reader.onerror = () => { throw new Error('Failed to read file'); };
         } catch (readError) {
           console.error('Failed to read file:', readError);
           Alert.alert('Error', 'Failed to read file content');
@@ -247,7 +284,7 @@ export default function ChatScreen() {
   const handleClearChat = () => {
     Alert.alert(
       'Clear Chat History',
-      'Are you sure you want to delete all messages in this conversation? This cannot be undone.',
+      'Are you sure you want to delete all messages? This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -258,7 +295,6 @@ export default function ChatScreen() {
             try {
               await ChatStorageService.clearConversation(user.userId, userId as string);
               setMessages([]);
-              console.log('Chat history cleared');
             } catch (error) {
               console.error('Failed to clear chat:', error);
               Alert.alert('Error', 'Failed to clear chat history');
@@ -280,47 +316,60 @@ export default function ChatScreen() {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   };
 
+  const isSendDisabled = !message.trim() && !pendingAttachment;
+
   const renderMessage = ({ item }: any) => {
     const isOwn = item.senderId === user?.userId;
     const displayName = isOwn ? user?.username : username;
 
     return (
-      <View style={styles.messageContainer}>
-        <Text style={styles.messageHeader}>
-          <Text style={styles.messageUser}>{displayName}@terminal</Text>
-          <Text style={styles.messageTime}> [{formatTimestamp(item.timestamp)}]</Text>
+      <View style={[styles.messageContainer, isOwn && styles.messageOwn]}>
+        {/* Message header */}
+        <View style={styles.messageHeaderRow}>
+          <Text style={styles.messageUser}>{displayName}</Text>
+          <Text style={styles.messageTime}>{formatTimestamp(item.timestamp)}</Text>
           {isOwn && (
-            <Text style={styles.deliveryStatus}>
-              {item.delivered ? ' ✓✓' : ' ✓'}
-            </Text>
+            <View style={[
+              styles.deliveryBadge,
+              item.delivered && styles.deliveryBadgeDelivered,
+            ]}>
+              <Text style={[
+                styles.deliveryText,
+                item.delivered && styles.deliveryTextDelivered,
+              ]}>
+                {item.delivered ? 'delivered' : 'sending'}
+              </Text>
+            </View>
           )}
-        </Text>
-        
+        </View>
+
         {/* Text Message */}
         {item.messageType === 'text' || !item.messageType ? (
-          <Text style={styles.messageText}>$ {item.text}</Text>
+          <Text style={styles.messageText}>{item.text}</Text>
         ) : null}
 
         {/* Image Message */}
         {item.messageType === 'image' && item.imageBase64 ? (
-          <TouchableOpacity onPress={() => setSelectedImage(`data:image/jpeg;base64,${item.imageBase64}`)}>
-            <View style={styles.imageContainer}>
-              <Image
-                source={{ uri: `data:image/jpeg;base64,${item.imageBase64}` }}
-                style={styles.imagePreview}
-                resizeMode="cover"
-              />
-              <View style={styles.imageBorder} />
-            </View>
+          <TouchableOpacity
+            onPress={() => setSelectedImage(`data:image/jpeg;base64,${item.imageBase64}`)}
+            activeOpacity={0.8}
+          >
+            <Image
+              source={{ uri: `data:image/jpeg;base64,${item.imageBase64}` }}
+              style={styles.imagePreview}
+              resizeMode="cover"
+            />
           </TouchableOpacity>
         ) : null}
 
         {/* File Message */}
         {item.messageType === 'file' ? (
           <View style={styles.fileContainer}>
-            <Ionicons name="document-outline" size={24} color="#00FF00" />
+            <View style={styles.fileIconWrap}>
+              <Ionicons name="document-outline" size={20} color="#00FF00" />
+            </View>
             <View style={styles.fileInfo}>
-              <Text style={styles.fileName}>{item.fileName}</Text>
+              <Text style={styles.fileName} numberOfLines={1}>{item.fileName}</Text>
               <Text style={styles.fileSize}>{formatFileSize(item.fileSize || 0)}</Text>
             </View>
           </View>
@@ -329,7 +378,9 @@ export default function ChatScreen() {
         {/* Contact Message */}
         {item.messageType === 'contact' ? (
           <View style={styles.contactCard}>
-            <Ionicons name="person-outline" size={32} color="#00FF00" />
+            <View style={styles.contactAvatar}>
+              <Ionicons name="person" size={20} color="#00FF00" />
+            </View>
             <View style={styles.contactInfo}>
               <Text style={styles.contactName}>{item.contactUsername}</Text>
               <Text style={styles.contactLabel}>Terminal User</Text>
@@ -349,16 +400,27 @@ export default function ChatScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color="#00FF00" />
-          </TouchableOpacity>
+          <Pressable
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+          >
+            <Ionicons name="arrow-back" size={22} color="#00FF00" />
+          </Pressable>
           <View style={styles.headerInfo}>
-            <Text style={styles.headerTitle}>{username}@terminal</Text>
-            <Text style={styles.headerSubtitle}>End-to-end encrypted</Text>
+            <Text style={styles.headerTitle}>{username}</Text>
+            <View style={styles.headerMeta}>
+              <Ionicons name="lock-closed" size={10} color={connected ? '#00AA00' : '#444444'} />
+              <Text style={[styles.headerSubtitle, !connected && styles.headerDisconnected]}>
+                {connected ? 'encrypted' : 'reconnecting...'}
+              </Text>
+            </View>
           </View>
-          <TouchableOpacity onPress={handleClearChat} style={styles.clearButton}>
-            <Ionicons name="trash-outline" size={20} color="#FF5F56" />
-          </TouchableOpacity>
+          <Pressable
+            onPress={handleClearChat}
+            style={({ pressed }) => [styles.clearButton, pressed && styles.clearButtonPressed]}
+          >
+            <Ionicons name="trash-outline" size={18} color="#FF5F56" />
+          </Pressable>
         </View>
 
         {/* Messages */}
@@ -371,140 +433,208 @@ export default function ChatScreen() {
           onContentSizeChange={() => flatListRef.current?.scrollToEnd()}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
+              <View style={styles.emptyIconRow}>
+                <Ionicons name="chatbubbles-outline" size={32} color="#1a1a1a" />
+              </View>
               <Text style={styles.emptyText}>
-                <Text style={styles.prompt}>system@terminal:~$ </Text>
-                Session initialized
+                <Text style={styles.prompt}>~$ </Text>
+                Session with {username} initialized
               </Text>
-              <Text style={styles.emptyText}>
-                <Text style={styles.prompt}>system@terminal:~$ </Text>
-                Share: Images 📷, Files 📄, Contacts 👤
-              </Text>
-              <Text style={styles.emptySubtext}>Start typing or attach files...</Text>
+              <Text style={styles.emptySubtext}>Send a message to start chatting</Text>
             </View>
           }
         />
 
-        {/* Input */}
+        {/* Input Area */}
         <View style={styles.inputContainer}>
           {/* Attachment Preview */}
           {pendingAttachment && (
             <View style={styles.attachmentPreview}>
               {pendingAttachment.type === 'image' && (
-                <View style={styles.previewImageContainer}>
+                <View style={styles.previewRow}>
                   <Image
                     source={{ uri: `data:image/jpeg;base64,${pendingAttachment.data.imageBase64}` }}
                     style={styles.previewImage}
                     resizeMode="cover"
                   />
-                  <TouchableOpacity
-                    style={styles.removeAttachment}
-                    onPress={() => setPendingAttachment(null)}
-                  >
-                    <Ionicons name="close-circle" size={24} color="#FF5F56" />
-                  </TouchableOpacity>
+                  <View style={styles.previewMeta}>
+                    <Text style={styles.previewLabel}>Image ready to send</Text>
+                  </View>
+                  <Pressable onPress={() => setPendingAttachment(null)} style={styles.previewRemove}>
+                    <Ionicons name="close-circle" size={22} color="#FF5F56" />
+                  </Pressable>
                 </View>
               )}
               {pendingAttachment.type === 'file' && (
-                <View style={styles.previewFileContainer}>
-                  <Ionicons name="document-outline" size={32} color="#00FF00" />
-                  <View style={styles.previewFileInfo}>
-                    <Text style={styles.previewFileName}>{pendingAttachment.data.fileName}</Text>
-                    <Text style={styles.previewFileSize}>{formatFileSize(pendingAttachment.data.fileSize || 0)}</Text>
+                <View style={styles.previewRow}>
+                  <Ionicons name="document-outline" size={28} color="#00FF00" />
+                  <View style={styles.previewMeta}>
+                    <Text style={styles.previewLabel} numberOfLines={1}>{pendingAttachment.data.fileName}</Text>
+                    <Text style={styles.previewSize}>{formatFileSize(pendingAttachment.data.fileSize || 0)}</Text>
                   </View>
-                  <TouchableOpacity onPress={() => setPendingAttachment(null)}>
-                    <Ionicons name="close-circle" size={24} color="#FF5F56" />
-                  </TouchableOpacity>
+                  <Pressable onPress={() => setPendingAttachment(null)} style={styles.previewRemove}>
+                    <Ionicons name="close-circle" size={22} color="#FF5F56" />
+                  </Pressable>
                 </View>
               )}
               {pendingAttachment.type === 'contact' && (
-                <View style={styles.previewContactContainer}>
-                  <Ionicons name="person-outline" size={32} color="#00FF00" />
-                  <View style={styles.previewContactInfo}>
-                    <Text style={styles.previewContactName}>{pendingAttachment.data.contactUsername}</Text>
-                    <Text style={styles.previewContactLabel}>Terminal User</Text>
+                <View style={styles.previewRow}>
+                  <Ionicons name="person-outline" size={28} color="#00FF00" />
+                  <View style={styles.previewMeta}>
+                    <Text style={styles.previewLabel}>{pendingAttachment.data.contactUsername}</Text>
+                    <Text style={styles.previewSize}>Contact card</Text>
                   </View>
-                  <TouchableOpacity onPress={() => setPendingAttachment(null)}>
-                    <Ionicons name="close-circle" size={24} color="#FF5F56" />
-                  </TouchableOpacity>
+                  <Pressable onPress={() => setPendingAttachment(null)} style={styles.previewRemove}>
+                    <Ionicons name="close-circle" size={22} color="#FF5F56" />
+                  </Pressable>
                 </View>
               )}
             </View>
           )}
 
-          <View style={styles.inputRow}>
-            <Text style={styles.inputPrompt}>{user?.username}@terminal:~$ </Text>
+          {/* Text Input Row */}
+          <View style={[styles.inputRow, inputFocused && styles.inputRowFocused]}>
+            <Text style={styles.inputPrompt}>{'>'} </Text>
             <TextInput
               style={styles.input}
               value={message}
               onChangeText={setMessage}
-              placeholder="type_message"
-              placeholderTextColor="#006400"
+              placeholder="type a message..."
+              placeholderTextColor="#333333"
               multiline
               maxLength={500}
               onSubmitEditing={handleSend}
               editable={!pendingAttachment}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
             />
-            {!message && !pendingAttachment && (
-              <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>▊</Text>
+            {!message && !pendingAttachment && !inputFocused && (
+              <Text style={[styles.cursor, { opacity: cursorVisible ? 1 : 0 }]}>{'\u2588'}</Text>
             )}
           </View>
+
+          {/* Action Buttons */}
           <View style={styles.buttonRow}>
-            <TouchableOpacity
-              style={styles.attachButton}
+            <Pressable
+              style={({ pressed }) => [
+                styles.attachButton,
+                pressed && styles.attachButtonPressed,
+                !!pendingAttachment && styles.attachButtonDisabled,
+              ]}
               onPress={() => setShowAttachMenu(!showAttachMenu)}
               disabled={!!pendingAttachment}
             >
-              <Ionicons name="attach-outline" size={20} color={pendingAttachment ? '#666666' : '#00FF00'} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.sendButton, (!message.trim() && !pendingAttachment) && styles.sendButtonDisabled]}
+              <Ionicons
+                name="add-circle-outline"
+                size={20}
+                color={pendingAttachment ? '#222222' : '#00AA00'}
+              />
+              <Text style={[
+                styles.attachButtonText,
+                !!pendingAttachment && styles.attachButtonTextDisabled,
+              ]}>
+                Attach
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.sendButton,
+                isSendDisabled && styles.sendButtonDisabled,
+                pressed && !isSendDisabled && styles.sendButtonPressed,
+              ]}
               onPress={handleSend}
-              disabled={!message.trim() && !pendingAttachment}
+              disabled={isSendDisabled}
             >
-              <Ionicons name="send" size={20} color="#00FF00" />
-            </TouchableOpacity>
+              <Ionicons
+                name="arrow-up"
+                size={18}
+                color={isSendDisabled ? '#222222' : '#000000'}
+              />
+              <Text style={[
+                styles.sendButtonText,
+                isSendDisabled && styles.sendButtonTextDisabled,
+              ]}>
+                Send
+              </Text>
+            </Pressable>
           </View>
         </View>
       </KeyboardAvoidingView>
 
-      {/* Attachment Menu */}
+      {/* Attachment Menu Overlay */}
       {showAttachMenu && (
-        <View style={styles.attachMenu}>
-          <TouchableOpacity style={styles.attachOption} onPress={() => handleImagePick(false)}>
-            <Ionicons name="image-outline" size={24} color="#00FF00" />
-            <Text style={styles.attachText}>Gallery</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.attachOption} onPress={() => handleImagePick(true)}>
-            <Ionicons name="camera-outline" size={24} color="#00FF00" />
-            <Text style={styles.attachText}>Camera</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.attachOption} onPress={handleFilePick}>
-            <Ionicons name="document-outline" size={24} color="#00FF00" />
-            <Text style={styles.attachText}>File</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.attachOption} 
-            onPress={() => {
-              setShowAttachMenu(false);
-              router.push({ pathname: '/contacts', params: { shareMode: 'true', chatUserId: userId } });
-            }}
+        <Pressable style={styles.attachOverlay} onPress={() => setShowAttachMenu(false)}>
+          <Animated.View
+            style={[
+              styles.attachMenu,
+              {
+                transform: [{
+                  translateY: menuSlide.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [100, 0],
+                  }),
+                }],
+                opacity: menuSlide,
+              },
+            ]}
           >
-            <Ionicons name="person-outline" size={24} color="#00FF00" />
-            <Text style={styles.attachText}>Contact</Text>
-          </TouchableOpacity>
-        </View>
+            <Text style={styles.attachMenuTitle}>Attach</Text>
+            <View style={styles.attachGrid}>
+              <Pressable
+                style={({ pressed }) => [styles.attachOption, pressed && styles.attachOptionPressed]}
+                onPress={() => handleImagePick(false)}
+              >
+                <View style={styles.attachIconWrap}>
+                  <Ionicons name="image-outline" size={24} color="#00FF00" />
+                </View>
+                <Text style={styles.attachText}>Gallery</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.attachOption, pressed && styles.attachOptionPressed]}
+                onPress={() => handleImagePick(true)}
+              >
+                <View style={styles.attachIconWrap}>
+                  <Ionicons name="camera-outline" size={24} color="#00FF00" />
+                </View>
+                <Text style={styles.attachText}>Camera</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.attachOption, pressed && styles.attachOptionPressed]}
+                onPress={handleFilePick}
+              >
+                <View style={styles.attachIconWrap}>
+                  <Ionicons name="document-outline" size={24} color="#00FF00" />
+                </View>
+                <Text style={styles.attachText}>File</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.attachOption, pressed && styles.attachOptionPressed]}
+                onPress={() => {
+                  setShowAttachMenu(false);
+                  router.push({ pathname: '/contacts', params: { shareMode: 'true', chatUserId: userId } });
+                }}
+              >
+                <View style={styles.attachIconWrap}>
+                  <Ionicons name="person-outline" size={24} color="#00FF00" />
+                </View>
+                <Text style={styles.attachText}>Contact</Text>
+              </Pressable>
+            </View>
+          </Animated.View>
+        </Pressable>
       )}
 
       {/* Image Viewer Modal */}
       <Modal visible={!!selectedImage} transparent onRequestClose={() => setSelectedImage(null)}>
-        <View style={styles.modalContainer}>
-          <TouchableOpacity style={styles.modalClose} onPress={() => setSelectedImage(null)}>
-            <Ionicons name="close" size={32} color="#00FF00" />
-          </TouchableOpacity>
+        <Pressable style={styles.modalContainer} onPress={() => setSelectedImage(null)}>
+          <Pressable style={styles.modalClose} onPress={() => setSelectedImage(null)}>
+            <Ionicons name="close" size={28} color="#FFFFFF" />
+          </Pressable>
           {selectedImage && (
             <Image source={{ uri: selectedImage }} style={styles.fullImage} resizeMode="contain" />
           )}
-        </View>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );
@@ -518,91 +648,135 @@ const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
   },
+  // --- Header ---
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#00FF00',
-    gap: 12,
+    borderBottomColor: '#1a1a1a',
+    gap: 10,
   },
   backButton: {
-    padding: 4,
+    padding: 8,
+    borderRadius: 4,
+  },
+  backButtonPressed: {
+    backgroundColor: 'rgba(0, 255, 0, 0.1)',
   },
   clearButton: {
     padding: 8,
+    borderRadius: 4,
+  },
+  clearButtonPressed: {
+    backgroundColor: 'rgba(255, 95, 86, 0.1)',
   },
   headerInfo: {
     flex: 1,
   },
   headerTitle: {
     fontFamily: 'SpaceMono',
-    fontSize: 14,
+    fontSize: 15,
     color: '#00FF00',
     fontWeight: 'bold',
   },
-  headerSubtitle: {
-    fontFamily: 'SpaceMono',
-    fontSize: 10,
-    color: '#FFFFFF',
+  headerMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginTop: 2,
   },
-  messagesContainer: {
-    padding: 16,
-    gap: 12,
-  },
-  messageContainer: {
-    marginBottom: 8,
-  },
-  messageHeader: {
+  headerSubtitle: {
     fontFamily: 'SpaceMono',
     fontSize: 11,
+    color: '#00AA00',
+  },
+  headerDisconnected: {
+    color: '#666666',
+  },
+
+  // --- Messages ---
+  messagesContainer: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  messageContainer: {
+    marginBottom: 16,
+    paddingLeft: 12,
+    borderLeftWidth: 2,
+    borderLeftColor: '#1a1a1a',
+  },
+  messageOwn: {
+    borderLeftColor: '#003300',
+  },
+  messageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginBottom: 4,
   },
   messageUser: {
-    color: '#00FF00',
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#00CC00',
+    fontWeight: 'bold',
   },
   messageTime: {
-    color: '#666666',
-  },
-  deliveryStatus: {
-    color: '#00FF00',
+    fontFamily: 'SpaceMono',
     fontSize: 10,
+    color: '#444444',
+  },
+  deliveryBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  deliveryBadgeDelivered: {
+    backgroundColor: 'rgba(0, 255, 0, 0.08)',
+  },
+  deliveryText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 9,
+    color: '#555555',
+  },
+  deliveryTextDelivered: {
+    color: '#00AA00',
   },
   messageText: {
     fontFamily: 'SpaceMono',
     fontSize: 13,
-    color: '#FFFFFF',
+    color: '#DDDDDD',
     lineHeight: 20,
   },
-  imageContainer: {
-    marginTop: 8,
-    position: 'relative',
-  },
   imagePreview: {
-    width: SCREEN_WIDTH * 0.6,
-    height: SCREEN_WIDTH * 0.6,
-    borderRadius: 4,
-  },
-  imageBorder: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderWidth: 2,
-    borderColor: '#00FF00',
-    borderRadius: 4,
+    width: SCREEN_WIDTH * 0.55,
+    height: SCREEN_WIDTH * 0.55,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#1a1a1a',
+    marginTop: 6,
   },
   fileContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 12,
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#0a0a0a',
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#00FF00',
-    backgroundColor: '#001100',
-    marginTop: 8,
+    borderColor: '#1a1a1a',
+    marginTop: 6,
+  },
+  fileIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0, 255, 0, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fileInfo: {
     flex: 1,
@@ -615,195 +789,265 @@ const styles = StyleSheet.create({
   fileSize: {
     fontFamily: 'SpaceMono',
     fontSize: 10,
-    color: '#666666',
+    color: '#555555',
     marginTop: 2,
   },
   contactCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 16,
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#0a0a0a',
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#00FF00',
-    backgroundColor: '#001100',
-    marginTop: 8,
+    borderColor: '#1a1a1a',
+    marginTop: 6,
+  },
+  contactAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0, 255, 0, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   contactInfo: {
     flex: 1,
   },
   contactName: {
     fontFamily: 'SpaceMono',
-    fontSize: 14,
+    fontSize: 13,
     color: '#00FF00',
     fontWeight: 'bold',
   },
   contactLabel: {
     fontFamily: 'SpaceMono',
     fontSize: 10,
-    color: '#666666',
+    color: '#555555',
     marginTop: 2,
   },
+
+  // --- Empty State ---
   emptyContainer: {
-    paddingVertical: 48,
-    gap: 8,
+    paddingVertical: 64,
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyIconRow: {
+    marginBottom: 8,
   },
   emptyText: {
     fontFamily: 'SpaceMono',
     fontSize: 12,
-    color: '#FFFFFF',
+    color: '#666666',
   },
   prompt: {
-    color: '#00FF00',
+    color: '#00AA00',
+    fontWeight: 'bold',
   },
   emptySubtext: {
     fontFamily: 'SpaceMono',
     fontSize: 11,
-    color: '#666666',
-    marginTop: 16,
+    color: '#333333',
+    marginTop: 4,
   },
+
+  // --- Input Area ---
   inputContainer: {
-    padding: 16,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 12,
     borderTopWidth: 1,
-    borderTopColor: '#00FF00',
+    borderTopColor: '#1a1a1a',
   },
   attachmentPreview: {
-    marginBottom: 12,
+    marginBottom: 8,
+    backgroundColor: '#0a0a0a',
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#00FF00',
-    backgroundColor: '#001100',
-    padding: 12,
+    borderColor: '#1a1a1a',
+    padding: 10,
   },
-  previewImageContainer: {
-    position: 'relative',
-  },
-  previewImage: {
-    width: 120,
-    height: 120,
-    borderRadius: 4,
-  },
-  removeAttachment: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-  },
-  previewFileContainer: {
+  previewRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  previewFileInfo: {
+  previewImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 4,
+  },
+  previewMeta: {
     flex: 1,
   },
-  previewFileName: {
+  previewLabel: {
     fontFamily: 'SpaceMono',
     fontSize: 12,
     color: '#00FF00',
   },
-  previewFileSize: {
+  previewSize: {
     fontFamily: 'SpaceMono',
     fontSize: 10,
-    color: '#666666',
+    color: '#555555',
     marginTop: 2,
   },
-  previewContactContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  previewContactInfo: {
-    flex: 1,
-  },
-  previewContactName: {
-    fontFamily: 'SpaceMono',
-    fontSize: 13,
-    color: '#00FF00',
-    fontWeight: 'bold',
-  },
-  previewContactLabel: {
-    fontFamily: 'SpaceMono',
-    fontSize: 10,
-    color: '#666666',
-    marginTop: 2,
+  previewRemove: {
+    padding: 4,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#00FF00',
-    padding: 12,
-    backgroundColor: '#001100',
+    borderColor: '#1a1a1a',
+    borderRadius: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#0a0a0a',
     marginBottom: 8,
+  },
+  inputRowFocused: {
+    borderColor: '#003300',
+    backgroundColor: '#001100',
   },
   inputPrompt: {
     fontFamily: 'SpaceMono',
-    fontSize: 12,
-    color: '#00FF00',
+    fontSize: 13,
+    color: '#00AA00',
   },
   input: {
     flex: 1,
     fontFamily: 'SpaceMono',
-    fontSize: 12,
+    fontSize: 13,
     color: '#00FF00',
-    marginLeft: 8,
+    marginLeft: 4,
     maxHeight: 100,
+    paddingVertical: 0,
   },
   cursor: {
     fontFamily: 'SpaceMono',
-    fontSize: 12,
+    fontSize: 13,
     color: '#00FF00',
-    marginLeft: 4,
+    marginLeft: 2,
   },
+
+  // --- Action Buttons ---
   buttonRow: {
     flexDirection: 'row',
     gap: 8,
   },
   attachButton: {
     flex: 1,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#00FF00',
-    padding: 12,
-    backgroundColor: '#001100',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#1a1a1a',
+    borderRadius: 6,
+    paddingVertical: 12,
+    backgroundColor: '#0a0a0a',
+  },
+  attachButtonPressed: {
+    backgroundColor: '#001a00',
+    borderColor: '#003300',
+  },
+  attachButtonDisabled: {
+    opacity: 0.3,
+  },
+  attachButtonText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#00AA00',
+  },
+  attachButtonTextDisabled: {
+    color: '#222222',
   },
   sendButton: {
     flex: 1,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#00FF00',
-    padding: 12,
-    backgroundColor: '#001100',
+    gap: 6,
+    borderRadius: 6,
+    paddingVertical: 12,
+    backgroundColor: '#00FF00',
+  },
+  sendButtonPressed: {
+    backgroundColor: '#00CC00',
   },
   sendButtonDisabled: {
-    opacity: 0.3,
+    backgroundColor: '#111111',
+  },
+  sendButtonText: {
+    fontFamily: 'SpaceMono',
+    fontSize: 12,
+    color: '#000000',
+    fontWeight: 'bold',
+  },
+  sendButtonTextDisabled: {
+    color: '#222222',
+  },
+
+  // --- Attachment Menu ---
+  attachOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    justifyContent: 'flex-end',
   },
   attachMenu: {
-    position: 'absolute',
-    bottom: 140,
-    left: 16,
-    right: 16,
-    backgroundColor: '#000000',
-    borderWidth: 2,
-    borderColor: '#00FF00',
-    padding: 8,
+    backgroundColor: '#0a0a0a',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderTopWidth: 1,
+    borderColor: '#1a1a1a',
+    paddingTop: 16,
+    paddingBottom: 32,
+    paddingHorizontal: 16,
+  },
+  attachMenuTitle: {
+    fontFamily: 'SpaceMono',
+    fontSize: 13,
+    color: '#666666',
+    marginBottom: 16,
+    textAlign: 'center',
+    letterSpacing: 1,
+  },
+  attachGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
   },
   attachOption: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#003300',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  attachOptionPressed: {
+    backgroundColor: 'rgba(0, 255, 0, 0.08)',
+  },
+  attachIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: '#003300',
+    backgroundColor: 'rgba(0, 255, 0, 0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   attachText: {
     fontFamily: 'SpaceMono',
-    fontSize: 14,
-    color: '#00FF00',
+    fontSize: 11,
+    color: '#00AA00',
   },
+
+  // --- Image Modal ---
   modalContainer: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    backgroundColor: 'rgba(0, 0, 0, 0.97)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -812,7 +1056,9 @@ const styles = StyleSheet.create({
     top: 50,
     right: 20,
     zIndex: 10,
-    padding: 8,
+    padding: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 20,
   },
   fullImage: {
     width: SCREEN_WIDTH,
